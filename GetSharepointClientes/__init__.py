@@ -24,8 +24,8 @@ class Settings():
     FILE_NAME = 'CLIENTES.xlsx'
     PATH = os.environ.get('BLOB_BASE_CLIENTES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
-    CLIENT_ID = os.environ.get('CLIENT_ID')
-    CLIENT_SECRET = os.environ.get('CLIENT_SECRET')
+    CLIENT_ID = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
+    CLIENT_SECRET = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
     FILE_URL = os.environ.get('CLIENTES_URL_SHAREPOINT_FINANZAS')
     DL_CONNECTION = os.environ.get('STORAGE_STBELIVDATADEV_CONNECTION')
     CONTAINER = os.environ.get('CONTAINER')
