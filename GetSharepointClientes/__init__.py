@@ -22,10 +22,10 @@ GLOBALLOG = get_logger_debug()
 
 class Settings():
     PATH = os.environ.get('BLOB_BASE_CLIENTES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/CLIENTES.xlsx"
-    URL = os.environ.get('URL_SHAREPOINT_GUSTAVO')
+    URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
     CLIENT_ID = os.environ.get('CLIENT_ID')
     CLIENT_SECRET = os.environ.get('CLIENT_SECRET')
-    FILE_URL = os.environ.get('FILE_URL_SHAREPOINT_GUSTAVO')
+    FILE_URL = os.environ.get('FILE_URL_SHAREPOINT_FINANZAS')
     DL_CONNECTION = os.environ.get('STORAGE_STBELIVDATADEV_CONNECTION')
     CONTAINER = os.environ.get('CONTAINER')
 
