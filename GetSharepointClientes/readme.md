@@ -1,7 +1,7 @@
 # TimerTrigger - Sharepoint CLIENTES
 
 - Almacenar documento en INPUT
-- Configuración temporal para cada 5 minutos
+- Configuración temporal para cada mes
 
 ## Flujo
 
