@@ -1,11 +1,25 @@
-# TimerTrigger - Python
+# TimerTrigger - Sharepoint Daily Sales USA
 
-The `TimerTrigger` makes it incredibly easy to have your functions executed on a schedule. This sample demonstrates a simple use case of calling your function every 5 minutes.
+- Almacenar documento en INPUT
+- Configuración temporal para ejecución diaria a las 12:00
 
-## How it works
+## Flujo
 
-For a `TimerTrigger` to work, you provide a schedule in the form of a [cron expression](https://en.wikipedia.org/wiki/Cron#CRON_expression)(See the link for full details). A cron expression is a string with 6 separate expressions which represent a given schedule via patterns. The pattern we use to represent every 5 minutes is `0 */5 * * * *`. This, in plain text, means: "When seconds is equal to 0, minutes is divisible by 5, for any hour, day of the month, month, day of the week, or year".
+- Accesar a Sharepoint
+- Obtener documento excel
+- Accesar a Data Lake Azure
+- Cargar documento
 
-## Learn more
+## Mensajes de información
 
-<TODO> Documentation
+- Mostrar información al accesar a Sharepoint
+- Mostrar información al obtener documento excel
+- Mostrar información al accesar a Data Lake Azure
+- Mostrar información al cargar documento 
+
+## Mensajes de error
+
+- Mostrar error en caso no pueda accesar a Sharepoint
+- Mostrar error en caso no pueda obtener documento excel
+- Mostrar error en caso no pueda accesar a Data Lake Azure
+- Mostrar error en caso no pueda cargar documento 
