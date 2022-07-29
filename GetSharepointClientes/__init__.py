@@ -21,17 +21,19 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
-    PATH = os.environ.get('BLOB_BASE_CLIENTES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/CLIENTES.xlsx"
+    FILE_NAME = 'CLIENTES.xlsx'
+    PATH = os.environ.get('BLOB_BASE_CLIENTES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
     CLIENT_ID = os.environ.get('CLIENT_ID')
     CLIENT_SECRET = os.environ.get('CLIENT_SECRET')
-    FILE_URL = os.environ.get('FILE_URL_SHAREPOINT_FINANZAS')
+    FILE_URL = os.environ.get('CLIENTES_URL_SHAREPOINT_FINANZAS')
     DL_CONNECTION = os.environ.get('STORAGE_STBELIVDATADEV_CONNECTION')
     CONTAINER = os.environ.get('CONTAINER')
 
 
 class SharepointToDataLake():
     def __init__(self):
+        self.file_name = Settings.FILE_NAME
         self.path = Settings.PATH
         self.url = Settings.URL
         self.client_id = Settings.CLIENT_ID
@@ -47,16 +49,16 @@ class SharepointToDataLake():
             auth.acquire_token_for_app(client_id=self.client_id, client_secret=self.client_secret)
             return auth
         except Exception as e:
-            GLOBALLOG.error(f'Error credenciales de sharepoint - ' + str(e))
+            GLOBALLOG.error(f'Error credenciales de sharepoint - {str(e)}')
 
     def getFile(self, auth):
         try:
-            GLOBALLOG.info('Obtener documento excel de clientes')
+            GLOBALLOG.info(f'Obtener documento {self.file_name}')
             client = ClientContext(self.url, auth)
             data = File.open_binary(client, self.file_url)
             return data
         except Exception as e:
-            GLOBALLOG.error(f'Error obtener documento de sharepoint - ' + str(e))
+            GLOBALLOG.error(f'Error obtener documento de sharepoint - {str(e)}')
 
     def connectDataLake(self):
         try:
@@ -65,15 +67,15 @@ class SharepointToDataLake():
             blob_client = blob_service_client.get_blob_client(container=self.container, blob=self.path)
             return blob_client
         except Exception as e:
-            GLOBALLOG.error(f'Error credenciales de data lake azure - ' + str(e))
+            GLOBALLOG.error(f'Error credenciales de data lake azure - {str(e)}')
 
     def putFile(self, data, blob_client):
         try:
-            GLOBALLOG.info('Cargar documento excel de clientes')
+            GLOBALLOG.info(f'Cargar documento {self.file_name}')
             blob_client.upload_blob(data.content)
             GLOBALLOG.info('Carga finalizada de forma exitosa')
         except Exception as e:
-            GLOBALLOG.error(f'Error cargar documento a data lake azure - ' + str(e))
+            GLOBALLOG.error(f'Error cargar documento a data lake azure - {str(e)}')
 
     def copyFile(self):
         auth = self.connectSharepoint()
@@ -88,6 +90,8 @@ class SharepointToDataLake():
         self.putFile(data, blob_client)
 
 def main(mytimer: func.TimerRequest) -> None:
+    GLOBALLOG.info(f'Inicio de Función Sharepoint {Settings.FILE_NAME}')
     runSharepoint = SharepointToDataLake()
     runSharepoint.copyFile()
+    GLOBALLOG.info(f'Fin de Función Sharepoint {Settings.FILE_NAME}')
     
