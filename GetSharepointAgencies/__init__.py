@@ -1,0 +1,97 @@
+from datetime import date
+import logging
+from office365.runtime.auth.authentication_context import AuthenticationContext
+from office365.sharepoint.client_context import ClientContext
+from office365.sharepoint.files.file import File
+import os
+
+import azure.functions as func
+from azure.storage.blob import BlobServiceClient
+
+def get_logger_debug():
+    logger = logging.getLogger('Extracción Sharepoint')
+    #logger.addHandler(AzureEventHandler(connection_string=''))
+    logger.setLevel(logging.INFO)
+    #logger.warning('este es un warning')
+    #logger.debug('este es un debug')
+    #logger.error('este es un error')
+    #logger.info('este es un info')
+    return logger
+
+GLOBALLOG = get_logger_debug()
+
+class Settings():
+    FILE_NAME = 'AGENCIES.xlsx'
+    PATH = os.environ.get('BLOB_BASE_AGENCIES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
+    URL = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
+    CLIENT_ID = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
+    CLIENT_SECRET = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
+    FILE_URL = os.environ.get('AGENCIES_URL_SHAREPOINT_BELIV_DATA')
+    DL_CONNECTION = os.environ.get('STORAGE_STBELIVDATADEV_CONNECTION')
+    CONTAINER = os.environ.get('CONTAINER')
+
+
+class SharepointToDataLake():
+    def __init__(self):
+        self.file_name = Settings.FILE_NAME
+        self.path = Settings.PATH
+        self.url = Settings.URL
+        self.client_id = Settings.CLIENT_ID
+        self.client_secret = Settings.CLIENT_SECRET
+        self.file_url = Settings.FILE_URL
+        self.dl_connection = Settings.DL_CONNECTION
+        self.container = Settings.CONTAINER
+
+    def connectSharepoint(self):
+        try:
+            GLOBALLOG.info('Credenciales de sharepoint')
+            auth = AuthenticationContext(authority_url=self.url)
+            auth.acquire_token_for_app(client_id=self.client_id, client_secret=self.client_secret)
+            return auth
+        except Exception as e:
+            GLOBALLOG.error(f'Error credenciales de sharepoint - {str(e)}')
+
+    def getFile(self, auth):
+        try:
+            GLOBALLOG.info(f'Obtener documento {self.file_name}')
+            client = ClientContext(self.url, auth)
+            data = File.open_binary(client, self.file_url)
+            return data
+        except Exception as e:
+            GLOBALLOG.error(f'Error obtener documento de sharepoint - {str(e)}')
+
+    def connectDataLake(self):
+        try:
+            GLOBALLOG.info('Credenciales de Data Lake Azure')
+            blob_service_client = BlobServiceClient.from_connection_string(self.dl_connection)
+            blob_client = blob_service_client.get_blob_client(container=self.container, blob=self.path)
+            return blob_client
+        except Exception as e:
+            GLOBALLOG.error(f'Error credenciales de data lake azure - {str(e)}')
+
+    def putFile(self, data, blob_client):
+        try:
+            GLOBALLOG.info(f'Cargar documento {self.file_name}')
+            blob_client.upload_blob(data.content)
+            GLOBALLOG.info('Carga finalizada de forma exitosa')
+        except Exception as e:
+            GLOBALLOG.error(f'Error cargar documento a data lake azure - {str(e)}')
+
+    def copyFile(self):
+        auth = self.connectSharepoint()
+        if not auth:
+            return
+        data = self.getFile(auth)
+        if not data:
+            return
+        blob_client = self.connectDataLake()
+        if not blob_client:
+            return
+        self.putFile(data, blob_client)
+
+def main(mytimer: func.TimerRequest) -> None:
+    GLOBALLOG.info(f'Inicio de Función Sharepoint {Settings.FILE_NAME}')
+    runSharepoint = SharepointToDataLake()
+    runSharepoint.copyFile()
+    GLOBALLOG.info(f'Fin de Función Sharepoint {Settings.FILE_NAME}')
+    
