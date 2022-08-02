@@ -21,12 +21,12 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
-    FILE_NAME = 'MATERIALES.xlsx'
-    PATH = os.environ.get('BLOB_BASE_MATERIALES_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
+    FILE_NAME = 'SKU.xlsx'
+    PATH = os.environ.get('BLOB_BASE_SKU_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
     CLIENT_ID = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
     CLIENT_SECRET = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
-    FILE_URL = os.environ.get('MATERIALES_URL_SHAREPOINT_FINANZAS')
+    FILE_URL = os.environ.get('SKU_URL_SHAREPOINT_FINANZAS')
     DL_CONNECTION = os.environ.get('STORAGE_STBELIVDATADEV_CONNECTION')
     CONTAINER = os.environ.get('CONTAINER')
 
