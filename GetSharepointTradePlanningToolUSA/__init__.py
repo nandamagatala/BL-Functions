@@ -40,6 +40,33 @@ class SharepointToDataLake():
         self.dl_connection = Settings.DL_CONNECTION
         self.container = Settings.CONTAINER
 
+    def valuesValidation(self):
+        if not self.file_name:
+            GLOBALLOG.error('Error hace falta valor de propiedad file_name')
+            return False
+        if not self.path:
+            GLOBALLOG.error('Error hace falta valor de propiedad path')
+            return False
+        if not self.url:
+            GLOBALLOG.error('Error hace falta valor de propiedad url')
+            return False
+        if not self.client_id:
+            GLOBALLOG.error('Error hace falta valor de propiedad client_id')
+            return False
+        if not self.client_secret:
+            GLOBALLOG.error('Error hace falta valor de propiedad client_secret')
+            return False
+        if not self.file_url:
+            GLOBALLOG.error('Error hace falta valor de propiedad file_url')
+            return False
+        if not self.dl_connection:
+            GLOBALLOG.error('Error hace falta valor de propiedad dl_connection')
+            return False
+        if not self.container:
+            GLOBALLOG.error('Error hace falta valor de propiedad container')
+            return False
+        return True
+    
     def connectSharepoint(self):
         try:
             GLOBALLOG.info('Credenciales de sharepoint')
@@ -54,6 +81,9 @@ class SharepointToDataLake():
             GLOBALLOG.info(f'Obtener documento {self.file_name}')
             client = ClientContext(self.url, auth)
             data = File.open_binary(client, self.file_url)
+            if data.status_code != 200:
+                GLOBALLOG.error(f'Error no se encontró documento {Settings.FILE_NAME}')
+                return
             return data
         except Exception as e:
             GLOBALLOG.error(f'Error obtener documento de sharepoint - {str(e)}')
@@ -70,12 +100,15 @@ class SharepointToDataLake():
     def putFile(self, data, blob_client):
         try:
             GLOBALLOG.info(f'Cargar documento {self.file_name}')
-            blob_client.upload_blob(data.content)
+            blob_client.upload_blob(data.content, overwrite=True)
             GLOBALLOG.info('Carga finalizada de forma exitosa')
         except Exception as e:
             GLOBALLOG.error(f'Error cargar documento a data lake azure - {str(e)}')
 
     def copyFile(self):
+        validation = self.valuesValidation()
+        if not validation:
+            return
         auth = self.connectSharepoint()
         if not auth:
             return
