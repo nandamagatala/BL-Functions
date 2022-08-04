@@ -10,12 +10,7 @@ from azure.storage.blob import BlobServiceClient
 
 def get_logger_debug():
     logger = logging.getLogger('Extracción Sharepoint')
-    #logger.addHandler(AzureEventHandler(connection_string=''))
     logger.setLevel(logging.INFO)
-    #logger.warning('este es un warning')
-    #logger.debug('este es un debug')
-    #logger.error('este es un error')
-    #logger.info('este es un info')
     return logger
 
 GLOBALLOG = get_logger_debug()
