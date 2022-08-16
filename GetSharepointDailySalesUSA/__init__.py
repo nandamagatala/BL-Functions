@@ -19,8 +19,9 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
+    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
     FILE_NAME = 'Product_attributes.xlsm'
-    PATH = os.environ.get('BLOB_BASE_DAILY_SALES_USA') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
+    PATH = os.environ.get('BLOB_BASE_DAILY_SALES_USA') + ACTUAL_DATE + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
     CLIENT_ID = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
     CLIENT_SECRET = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
@@ -31,6 +32,7 @@ class Settings():
 
 class SharepointToDataLake():
     def __init__(self):
+        self.actual_date = Settings.ACTUAL_DATE
         self.file_name = Settings.FILE_NAME
         self.path = Settings.PATH
         self.url = Settings.URL
