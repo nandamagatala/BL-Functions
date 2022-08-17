@@ -1,12 +1,13 @@
-from datetime import date
 import logging
-from office365.runtime.auth.authentication_context import AuthenticationContext
-from office365.sharepoint.client_context import ClientContext
-from office365.sharepoint.files.file import File
 import os
+from datetime import date
 
 import azure.functions as func
 from azure.storage.blob import BlobServiceClient
+from office365.runtime.auth.authentication_context import AuthenticationContext
+from office365.sharepoint.client_context import ClientContext
+from office365.sharepoint.files.file import File
+
 
 def get_logger_debug():
     logger = logging.getLogger('Extracción Sharepoint')
@@ -21,8 +22,9 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
+    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
     FILE_NAME = 'OPEREX.xlsx'
-    PATH = os.environ.get('BLOB_BASE_OPEREX_BELIV') + str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + FILE_NAME
+    PATH = os.environ.get('BLOB_BASE_OPEREX_BELIV') + ACTUAL_DATE + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
     CLIENT_ID = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
     CLIENT_SECRET = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
