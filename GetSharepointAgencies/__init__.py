@@ -1,6 +1,7 @@
 import logging
 import os
 from datetime import date
+import time
 
 import azure.functions as func
 from azure.storage.blob import BlobServiceClient
@@ -21,7 +22,7 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
-    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + str(int(time.time()))
     FILE_NAME = 'AGENCIES.xlsx'
     PATH = os.environ.get('BLOB_BASE_AGENCIES_BELIV') + ACTUAL_DATE + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
