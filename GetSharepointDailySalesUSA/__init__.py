@@ -1,4 +1,4 @@
-from datetime import date
+import datetime
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
@@ -19,7 +19,8 @@ def get_logger_debug():
 GLOBALLOG = get_logger_debug()
 
 class Settings():
-    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+    today_date = datetime.datetime.now()
+    ACTUAL_DATE = str(today_date.year) + "/" + str(today_date.month) + "/" + str(today_date.day) + "/" + str(today_date.hour) + ':' + str(today_date.minute) + ':' + str(today_date.second)
     FILE_NAME = 'Product_attributes.xlsm'
     PATH = os.environ.get('BLOB_BASE_DAILY_SALES_USA') + ACTUAL_DATE + "/" + FILE_NAME
     URL = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
