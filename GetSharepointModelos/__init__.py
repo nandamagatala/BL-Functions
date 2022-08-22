@@ -21,28 +21,18 @@ def get_logger_debug():
 
 GLOBALLOG = get_logger_debug()
 
-class Settings():
-    ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
-    FILE_NAME = 'MODELOS.xlsx'
-    PATH = os.environ.get('BLOB_BASE_MODELOS_BELIV') + ACTUAL_DATE + "/" + FILE_NAME
-    URL = os.environ.get('URL_SHAREPOINT_FINANZAS')
-    CLIENT_ID = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
-    CLIENT_SECRET = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
-    FILE_URL = os.environ.get('MODELOS_URL_SHAREPOINT_FINANZAS')
-    DL_CONNECTION = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
-    CONTAINER = os.environ.get('CONTAINER')
-
-
 class SharepointToDataLake():
     def __init__(self):
-        self.file_name = Settings.FILE_NAME
-        self.path = Settings.PATH
-        self.url = Settings.URL
-        self.client_id = Settings.CLIENT_ID
-        self.client_secret = Settings.CLIENT_SECRET
-        self.file_url = Settings.FILE_URL
-        self.dl_connection = Settings.DL_CONNECTION
-        self.container = Settings.CONTAINER
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+
+        self.file_name = 'MODELOS.xlsx'
+        self.path = os.environ.get('BLOB_BASE_MODELOS_BELIV') + ACTUAL_DATE + "/" + self.file_name
+        self.url = os.environ.get('URL_SHAREPOINT_FINANZAS')
+        self.client_id = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
+        self.client_secret = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
+        self.file_url = os.environ.get('MODELOS_URL_SHAREPOINT_FINANZAS')
+        self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
+        self.container = os.environ.get('CONTAINER')
 
     def valuesValidation(self):
         if not self.file_name:
@@ -86,7 +76,7 @@ class SharepointToDataLake():
             client = ClientContext(self.url, auth)
             data = File.open_binary(client, self.file_url)
             if data.status_code != 200:
-                GLOBALLOG.error(f'Error no se encontró documento {Settings.FILE_NAME}')
+                GLOBALLOG.error(f'Error no se encontró documento {self.file_name}')
                 return
             return data
         except Exception as e:
@@ -125,8 +115,8 @@ class SharepointToDataLake():
         self.putFile(data, blob_client)
 
 def main(mytimer: func.TimerRequest) -> None:
-    GLOBALLOG.info(f'Inicio de Función Sharepoint {Settings.FILE_NAME}')
     runSharepoint = SharepointToDataLake()
+    GLOBALLOG.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}')
     runSharepoint.copyFile()
-    GLOBALLOG.info(f'Fin de Función Sharepoint {Settings.FILE_NAME}')
+    GLOBALLOG.info(f'Fin de Función Sharepoint {runSharepoint.file_name}')
     
