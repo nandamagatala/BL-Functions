@@ -35,8 +35,11 @@ class Settings():
 
 class SharepointToDataLake():
     def __init__(self):
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day) + "/" + str(int(time.time()))
+        FILE_NAME = 'AGENCIES.xlsx'
+        PATH = os.environ.get('BLOB_BASE_AGENCIES_BELIV') + ACTUAL_DATE + "/" + FILE_NAME
         self.file_name = Settings.FILE_NAME
-        self.path = Settings.PATH
+        self.path = PATH
         self.url = Settings.URL
         self.client_id = Settings.CLIENT_ID
         self.client_secret = Settings.CLIENT_SECRET
