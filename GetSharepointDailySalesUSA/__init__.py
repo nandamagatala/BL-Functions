@@ -1,4 +1,4 @@
-import datetime
+from datetime import date
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
@@ -18,30 +18,18 @@ def get_logger_debug():
 
 GLOBALLOG = get_logger_debug()
 
-class Settings():
-    today_date = datetime.datetime.now()
-    ACTUAL_DATE = str(today_date.year) + "/" + str(today_date.month) + "/" + str(today_date.day) + "/" + str(today_date.hour) + ':' + str(today_date.minute) + ':' + str(today_date.second)
-    FILE_NAME = 'Product_attributes.xlsm'
-    PATH = os.environ.get('BLOB_BASE_DAILY_SALES_USA') + ACTUAL_DATE + "/" + FILE_NAME
-    URL = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
-    CLIENT_ID = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
-    CLIENT_SECRET = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-    FILE_URL = os.environ.get('DAILY_SALES_URL_SHAREPOINT_DASHBOARD_USA')
-    DL_CONNECTION = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
-    CONTAINER = os.environ.get('CONTAINER')
-
-
 class SharepointToDataLake():
     def __init__(self):
-        self.actual_date = Settings.ACTUAL_DATE
-        self.file_name = Settings.FILE_NAME
-        self.path = Settings.PATH
-        self.url = Settings.URL
-        self.client_id = Settings.CLIENT_ID
-        self.client_secret = Settings.CLIENT_SECRET
-        self.file_url = Settings.FILE_URL
-        self.dl_connection = Settings.DL_CONNECTION
-        self.container = Settings.CONTAINER
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+       
+        self.file_name = 'Product_attributes.xlsm'
+        self.path = os.environ.get('BLOB_BASE_DAILY_SALES_USA') + ACTUAL_DATE + "/" + self.file_name
+        self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
+        self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
+        self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
+        self.file_url = os.environ.get('DAILY_SALES_URL_SHAREPOINT_DASHBOARD_USA')
+        self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
+        self.container = os.environ.get('CONTAINER')
 
     def valuesValidation(self):
         if not self.file_name:
@@ -85,7 +73,7 @@ class SharepointToDataLake():
             client = ClientContext(self.url, auth)
             data = File.open_binary(client, self.file_url)
             if data.status_code != 200:
-                GLOBALLOG.error(f'Error no se encontró documento {Settings.FILE_NAME}')
+                GLOBALLOG.error(f'Error no se encontró documento {self.file_name}')
                 return
             return data
         except Exception as e:
@@ -124,8 +112,8 @@ class SharepointToDataLake():
         self.putFile(data, blob_client)
 
 def main(mytimer: func.TimerRequest) -> None:
-    GLOBALLOG.info(f'Inicio de Función Sharepoint {Settings.FILE_NAME}')
     runSharepoint = SharepointToDataLake()
+    GLOBALLOG.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}')
     runSharepoint.copyFile()
-    GLOBALLOG.info(f'Fin de Función Sharepoint {Settings.FILE_NAME}')
+    GLOBALLOG.info(f'Fin de Función Sharepoint {runSharepoint.file_name}')
     
