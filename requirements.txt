@@ -4,4 +4,5 @@
 
 azure-functions
 azure-storage-blob
-Office365-REST-Python-Client
+office365-REST-Python-Client
+office365
