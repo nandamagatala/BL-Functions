@@ -20,7 +20,7 @@ GLOBALLOG = get_logger_debug()
 
 class SharepointToDataLake():
     def __init__(self):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month)
         
         self.file_name = 'Trade Investment Tool.xlsx'
         self.path = os.environ.get('BLOB_BASE_TRADE_PLANNING_TOOL') + ACTUAL_DATE + "/" + self.file_name
