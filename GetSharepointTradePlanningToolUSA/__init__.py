@@ -47,7 +47,7 @@ class SharepointToDataLake():
     def connectSharepoint(self):
         try:
             self.log.info('Credenciales de sharepoint')
-            auth = AuthenticationContext(authority_url=self.url)
+            auth = AuthenticationContext(self.url)
             auth.acquire_token_for_app(client_id=self.client_id, client_secret=self.client_secret)
             return auth
         except Exception as e:
