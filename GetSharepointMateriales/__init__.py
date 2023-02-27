@@ -15,10 +15,10 @@ class SharepointToDataLake():
 
         self.file_name = 'SKU.xlsx'
         self.path = os.environ.get('BLOB_BASE_SKU_BELIV') + ACTUAL_DATE + "/" + self.file_name
-        self.url = os.environ.get('URL_SHAREPOINT_FINANZAS')
-        self.client_id = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_ID')
-        self.client_secret = os.environ.get('SHAREPOINT_FINANZAS_CLIENT_SECRET')
-        self.file_url = os.environ.get('SKU_URL_SHAREPOINT_FINANZAS')
+        self.url = os.environ.get('URL_SHAREPOINT_FINANCE')
+        self.client_id = os.environ.get('SHAREPOINT_FINANCE_CLIENT_ID')
+        self.client_secret = os.environ.get('SHAREPOINT_FINANCE_CLIENT_SECRET')
+        self.file_url = os.environ.get('SKU_URL_SHAREPOINT_FINANCE')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
         self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'SKU')
