@@ -5,7 +5,7 @@
       "name": "mytimer",
       "type": "timerTrigger",
       "direction": "in",
-      "schedule": "0 11 11 * * MON"
+      "schedule": "0 11 9 * * MON"
     }
   ]
 }
