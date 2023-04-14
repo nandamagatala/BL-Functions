@@ -6,4 +6,5 @@ azure-functions
 azure-storage-blob
 office365-REST-Python-Client
 office365
+openpyxl
 pandas

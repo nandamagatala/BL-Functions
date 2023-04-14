@@ -3,7 +3,7 @@ from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 from azure.storage.blob import BlobServiceClient
-from .GlobalLog import GlobalLog
+from GetSharepointNoCBCMetrics.GlobalLog import GlobalLog
 
 import os
 import sys
@@ -12,8 +12,8 @@ import azure.functions as func
 
 class SharepointToDataLake():
     def __init__(self):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month)
-       
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+
         self.file_name = 'reporte_de_ventas_metrics.xlsx'
         self.path = os.environ.get('BLOB_BASE_SALES_REPORT_METRICS') + ACTUAL_DATE + "/" + self.file_name
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
