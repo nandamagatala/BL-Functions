@@ -26,7 +26,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('NO_CBC_DICCIONARIO_URL_SHAREPOINT_BELIV_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name_dict, ACTUAL_DATE, 'Diccionario Ventas')
+        self.log = GlobalLog(self.file_name_dict, ACTUAL_DATE, "Diccionario de SKU'S No CBC")
 
     def valuesValidation(self):
         if not self.file_name_dict:
@@ -76,15 +76,15 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error credenciales de data lake azure', optExcInfo=sys.exc_info())
 
-    def putFile(self, dataframe, blob_client):
+    def putFile(self, dataframe, blob_client,file):
         try:
-            self.log.info(f'Cargar documento {self.file_name_dict}')
-            with io.BytesIO() as output:
-                writer = pd.ExcelWriter(output, engine='xlsxwriter')
-                dataframe.to_excel(writer, sheet_name='Sheet1', index=False)
-                writer.save()
-                content = output.getvalue()
-            blob_client.upload_blob(content, overwrite=True)
+            self.log.info(f'Cargar documento {file}')
+            output = io.BytesIO()
+            writer = pd.ExcelWriter(output, engine='xlsxwriter')
+            dataframe.to_excel(writer, sheet_name=file, index=False)
+            writer.save()
+            output.seek(0)
+            blob_client.upload_blob(output, overwrite=True)
             self.log.info('Carga finalizada de forma exitosa')
         except Exception as e:
             self.log.error(e)
@@ -102,7 +102,7 @@ class SharepointToDataLake():
         if not blob_client:
             return
         data = pd.read_excel(io.BytesIO(data_first_sheet.content), sheet_name=0)
-        self.putFile(data, blob_client)
+        self.putFile(data, blob_client,'Diccionario Ventas')
         # LOAD SECOND SHEET
         data_second_sheet = self.getFile(auth, self.file_url)
         if not data_second_sheet:
@@ -112,9 +112,7 @@ class SharepointToDataLake():
         if not blob_client:
             return
         data = pd.read_excel(io.BytesIO(data_second_sheet.content), sheet_name=1)
-        self.log.info('.'*75)
-        self.log.info(data)
-        self.putFile(data, blob_client)
+        self.putFile(data, blob_client,'Diccionario Clientes')
         
 
 def main(mytimer: func.TimerRequest) -> None:

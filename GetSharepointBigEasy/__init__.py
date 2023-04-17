@@ -98,4 +98,3 @@ def main(mytimer: func.TimerRequest) -> None:
     runSharepoint.log.info('Inicio de Función Sharepoint', ignore=False)
     runSharepoint.copyFile()
     runSharepoint.log.info('Fin de Función Sharepoint', ignore=False)
-    
