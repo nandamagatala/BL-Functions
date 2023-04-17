@@ -1,6 +1,7 @@
 import io
 import os
 import sys
+import base64
 from datetime import date
 
 import azure.functions as func
@@ -9,8 +10,9 @@ from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 from GetSharepointDiccionarioNoCBC.GlobalLog import GlobalLog
+# load_workbook
+from openpyxl import load_workbook, Workbook
 import pandas as pd
-
 
 class SharepointToDataLake():
     def __init__(self):
@@ -76,19 +78,30 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error credenciales de data lake azure', optExcInfo=sys.exc_info())
 
-    def putFile(self, dataframe, blob_client,file):
+    def putFile(self, bytesWorksheet, blob_client,file):
         try:
             self.log.info(f'Cargar documento {file}')
             with io.BytesIO() as output:
-                writer = pd.ExcelWriter(output, engine='xlsxwriter')
-                dataframe.to_excel(writer, sheet_name='Sheet1', index=False)
-                writer.save()
-                content = output.getvalue()
-            blob_client.upload_blob(content, overwrite=True)
+                wb = Workbook()
+                ws = wb.active
+                for row in bytesWorksheet.rows:
+                    ws.append([cell.value for cell in row])
+                wb.save(output)
+                output.seek(0)
+                blob_client.upload_blob(output.read(), overwrite=True)
             self.log.info('Carga finalizada de forma exitosa')
         except Exception as e:
             self.log.error(e)
             self.log.error('Error cargar documento a data lake azure', optExcInfo=sys.exc_info())
+
+    def workbookBytesSheet(self, bytesFile,sheetNumber):
+        try:
+            self.log.info('Obtener bytes de documento')
+            workbook = load_workbook(filename=io.BytesIO(bytesFile))
+            sheet = workbook.worksheets[sheetNumber]
+            return sheet
+        except Exception as e:
+            self.log.error('Error obtener bytes de documento', optExcInfo=sys.exc_info())
 
     def copyFile(self):
         self.valuesValidation()
@@ -101,19 +114,18 @@ class SharepointToDataLake():
         blob_client = self.connectDataLake(self.path_first_sheet)
         if not blob_client:
             return
-        data = pd.read_excel(io.BytesIO(data_first_sheet.content), sheet_name=0)
-        self.putFile(data, blob_client,'Diccionario Ventas')
-        # LOAD SECOND SHEET
-        data_second_sheet = self.getFile(auth, self.file_url)
-        if not data_second_sheet:
+        first_sheet = self.workbookBytesSheet(data_first_sheet.content,0)
+        if not first_sheet:
             return
-        
+        self.putFile(first_sheet, blob_client,'Diccionario Ventas')
+        # LOAD SECOND SHEET
         blob_client = self.connectDataLake(self.path_second_sheet)
         if not blob_client:
             return
-        data = pd.read_excel(io.BytesIO(data_second_sheet.content), sheet_name=1)
-        self.putFile(data, blob_client,'Diccionario Clientes')
-        
+        second_sheet = self.workbookBytesSheet(data_first_sheet.content,1)
+        if not second_sheet:
+            return
+        self.putFile(second_sheet, blob_client,'Diccionario Clientes')
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
