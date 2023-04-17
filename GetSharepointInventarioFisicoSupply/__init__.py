@@ -12,7 +12,7 @@ import azure.functions as func
 
 class SharepointToDataLake():
     def __init__(self, filename, blob_base, sharepoint_url):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month)
+        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
        
         self.file_name = filename
         self.path = blob_base + ACTUAL_DATE + "/" + self.file_name
@@ -104,7 +104,7 @@ def main(mytimer: func.TimerRequest) -> None:
     runSharepoint.log.info(f'Inicio de Función Sharepoint Dictionary_Supply.xlsx', ignore=False)
     runSharepoint.copyFile()
     runSharepoint.log.info(f'Fin de Función Sharepoint Dictionary_Supply.xlsx', ignore=False)
-    
+
     blob_base = os.environ.get('BLOB_BASE_INVENTORY_SUPPLY_DATA')
     url_sharepoint = os.environ.get('INVENTORY_DATA_URL_SHAREPOINT_SUPPLY')
     runSharepoint = SharepointToDataLake('FormatoFinalInventariosExternos.xlsx',blob_base,url_sharepoint)
