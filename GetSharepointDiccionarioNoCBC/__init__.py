@@ -88,7 +88,7 @@ class SharepointToDataLake():
                     ws.append([cell.value for cell in row])
                 wb.save(output)
                 output.seek(0)
-            blob_client.upload_blob(output.read(), overwrite=True)
+                blob_client.upload_blob(output.read(), overwrite=True)
             self.log.info('Carga finalizada de forma exitosa')
         except Exception as e:
             self.log.error(e)
