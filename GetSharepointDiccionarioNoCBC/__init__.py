@@ -79,12 +79,12 @@ class SharepointToDataLake():
     def putFile(self, dataframe, blob_client,file):
         try:
             self.log.info(f'Cargar documento {file}')
-            with io.BytesIO() as output:
-                writer = pd.ExcelWriter(output, engine='xlsxwriter')
-                dataframe.to_excel(writer, sheet_name='Sheet1', index=False)
-                writer.save()
-                content = output.getvalue()
-            blob_client.upload_blob(content, overwrite=True)
+            output = io.BytesIO()
+            writer = pd.ExcelWriter(output, engine='xlsxwriter')
+            dataframe.to_excel(writer, sheet_name=file, index=False)
+            writer.save()
+            output.seek(0)
+            blob_client.upload_blob(output, overwrite=True)
             self.log.info('Carga finalizada de forma exitosa')
         except Exception as e:
             self.log.error(e)
