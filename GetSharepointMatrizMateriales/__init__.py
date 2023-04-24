@@ -1,9 +1,9 @@
-from datetime import date
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
-from office365.sharepoint.files.file import File
-from azure.storage.blob import BlobServiceClient
 from GetSharepointMatrizMateriales.GlobalLog import GlobalLog
+from azure.storage.blob import BlobServiceClient
+from office365.sharepoint.files.file import File
+from datetime import datetime
 import os
 import sys
 import azure.functions as func
@@ -11,7 +11,7 @@ import azure.functions as func
 
 class SharepointToDataLake():
     def __init__(self):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+        ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
 
         self.file_name = 'matriz_equivalencias_materiales.xlsx'
         self.path = os.environ.get('BLOB_MATRIZ_MATERIALES_DICCIONARIO_BELIV') + ACTUAL_DATE + "/" + self.file_name
@@ -21,7 +21,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('MATRIZ_MATERIALES_URL_SHAREPOINT_BELIV_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Matriz_Equivalencias-Materiales.xlsx')
+        self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'Matriz_Equivalencias-Materiales')
 
     def valuesValidation(self):
         if not self.file_name:

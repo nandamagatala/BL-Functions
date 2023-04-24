@@ -1,18 +1,15 @@
-import io
-import os
-import sys
-import base64
-from datetime import date
-
-import azure.functions as func
-from azure.storage.blob import BlobServiceClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
-from office365.sharepoint.files.file import File
 from GetSharepointDiccionarioNoCBC.GlobalLog import GlobalLog
-# load_workbook
+from azure.storage.blob import BlobServiceClient
+from office365.sharepoint.files.file import File
 from openpyxl import load_workbook, Workbook
-import pandas as pd
+from datetime import date
+import base64
+import sys
+import io
+import os
+import azure.functions as func
 
 class SharepointToDataLake():
     def __init__(self):
