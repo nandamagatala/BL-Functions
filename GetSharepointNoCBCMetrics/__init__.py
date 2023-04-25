@@ -1,14 +1,12 @@
-from datetime import date
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
-from office365.sharepoint.files.file import File
-from azure.storage.blob import BlobServiceClient
 from GetSharepointNoCBCMetrics.GlobalLog import GlobalLog
-
-import os
+from azure.storage.blob import BlobServiceClient
+from office365.sharepoint.files.file import File
+from datetime import date
 import sys
+import os
 import azure.functions as func
-
 
 class SharepointToDataLake():
     def __init__(self):
