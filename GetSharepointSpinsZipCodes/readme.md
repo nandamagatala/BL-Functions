@@ -1,4 +1,4 @@
-# TimerTrigger - Sharepoint BigEasy Items And Customers
+# TimerTrigger - Sharepoint Spins Zip Codes
 
 - Almacenar documento en INPUT
 - Configuración temporal para cada mes
