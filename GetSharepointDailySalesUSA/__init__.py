@@ -4,7 +4,7 @@ from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 from azure.storage.blob import BlobServiceClient
 from .GlobalLog import GlobalLog
-
+from datetime import datetime
 import os
 import sys
 import azure.functions as func
@@ -22,6 +22,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('DAILY_SALES_URL_SHAREPOINT_DASHBOARD_USA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
+        ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
         self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Daily Sales')
 
     def valuesValidation(self):
@@ -102,4 +103,3 @@ def main(mytimer: func.TimerRequest) -> None:
     runSharepoint.log.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
     runSharepoint.log.info(f'Fin de Función Sharepoint {runSharepoint.file_name}', ignore=False)
-    
