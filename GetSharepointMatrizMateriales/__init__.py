@@ -41,7 +41,7 @@ class SharepointToDataLake():
         if not self.container:
             self.log.error('Error hace falta valor de propiedad container', exit=False)
         return True
-    
+
     def connectSharepoint(self):
         try:
             self.log.info('Credenciales de sharepoint')
@@ -59,7 +59,6 @@ class SharepointToDataLake():
             if data.status_code != 200:
                 self.log.error(f'Error no se encontró documento {self.file_name}', exit=False)
                 return
-            
             return data
         except Exception as e:
             self.log.error(f'Error obtener documento de sharepoint', optExcInfo = sys.exc_info())
