@@ -1,46 +1,35 @@
 import os
 import sys
-from datetime import datetime
+import io
+import pandas as pd
 import azure.functions as func
-from azure.storage.blob import BlobServiceClient
+from requests.models import Response
+from datetime import datetime
+from azure.storage.blob import BlobServiceClient, BlobClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
-from GetSharepointBigEasyItemsAndCustomers.GlobalLog import GlobalLog
+from GetSharepointOCADispatchSales.GlobalLog import GlobalLog
 
 class SharepointToDataLake():
     def __init__(self):
         ACTUAL_DATE = datetime.today().strftime('%Y/%m/%d')
         
-        self.file_name = 'Items and Customers Big Easy.xlsx'
-        self.path = os.environ.get('BLOB_BASE_USA_BIG_EASY') + ACTUAL_DATE + "/" + self.file_name
+        self.file_name = 'OCA_Orders_Mod_23.csv'
+        self.path = os.environ.get('BLOB_BASE_OCA_DISPATCH_SALES') + ACTUAL_DATE + "/" + self.file_name
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-        self.file_url = os.environ.get('BIG_EASY_ITEMS_AND_CUSTOMERS_URL_SHAREPOINT_BELIV_DATA')
+        self.file_url = os.environ.get('OCA_DISPATCH_SALES_URL_SHAREPOINT_BELIV_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Items and Customers Big Easy')
+        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'OCA Dispatch Sales')
 
     def valuesValidation(self):
-        if not self.file_name:
-            self.log.error('Error hace falta valor de propiedad file_name', exit=False)
-        if not self.path:
-            self.log.error('Error hace falta valor de propiedad path', exit=False)
-        if not self.url:
-            self.log.error('Error hace falta valor de propiedad url', exit=False)
-        if not self.client_id:
-            self.log.error('Error hace falta valor de propiedad client_id', exit=False)
-        if not self.client_secret:
-            self.log.error('Error hace falta valor de propiedad client_secret', exit=False)
-        if not self.file_url:
-            self.log.error('Error hace falta valor de propiedad file_url', exit=False)
-        if not self.dl_connection:
-            self.log.error('Error hace falta valor de propiedad dl_connection', exit=False)
-        if not self.container:
-            self.log.error('Error hace falta valor de propiedad container', exit=False)
-        if not self.log:
-            self.log.error('Error hace falta valor de propiedad log', exit=False)
+        for attr, value in vars(self).items():
+            if value == None:
+                self.log.error(
+                    f'Error hace falta valor de propiedad {attr}', exit=False)
 
     def connectSharepoint(self):
         try:
@@ -51,7 +40,7 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error credenciales de sharepoint', optExcInfo=sys.exc_info())
 
-    def getFile(self, auth):
+    def getFile(self, auth) -> Response:
         try:
             self.log.info(f'Obtener documento {self.file_name}')
             client = ClientContext(self.url, auth)
@@ -63,7 +52,7 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error obtener documento de sharepoint', optExcInfo=sys.exc_info())
 
-    def connectDataLake(self):
+    def connectDataLake(self) -> BlobClient:
         try:
             self.log.info('Credenciales de Data Lake Azure')
             blob_service_client = BlobServiceClient.from_connection_string(self.dl_connection)
@@ -72,10 +61,28 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error credenciales de data lake azure', optExcInfo=sys.exc_info())
 
-    def putFile(self, data, blob_client):
+    def create_csv(self, data: Response, sheet_name: str):
+        try:
+            self.log.info(f'Convirtiendo el archivo a csv')
+            
+            bytes_file_obj = io.BytesIO()
+            bytes_file_obj.write(data.content)
+            bytes_file_obj.seek(0) #set file object to start
+
+            #read excel file and each sheet into pandas dataframe 
+            df = pd.read_excel(bytes_file_obj, engine='openpyxl', sheet_name=sheet_name)
+            new_data = df.to_csv(index=None, header=True)
+
+            self.log.info('Se convirtió el archivo de forma exitosa')
+
+            return new_data
+        except Exception as e:
+            self.log.error('Error cargar documento a data lake azure', optExcInfo=sys.exc_info())
+    
+    def putFile(self, data, blob_client: BlobClient):
         try:
             self.log.info(f'Cargar documento {self.file_name}')
-            blob_client.upload_blob(data.content, overwrite=True)
+            blob_client.upload_blob(data, overwrite=True)
             self.log.info('Carga finalizada de forma exitosa')
         except Exception as e:
             self.log.error('Error cargar documento a data lake azure', optExcInfo=sys.exc_info())
@@ -88,6 +95,7 @@ class SharepointToDataLake():
         data = self.getFile(auth)
         if not data:
             return
+        data = self.create_csv(data, 'DB2')
         blob_client = self.connectDataLake()
         if not blob_client:
             return
