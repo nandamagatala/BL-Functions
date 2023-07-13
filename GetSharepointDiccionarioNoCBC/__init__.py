@@ -17,8 +17,12 @@ class SharepointToDataLake():
 
         self.file_name_dict = 'diccionario_ventas.xlsx'
         self.file_name_client = 'diccionario_clientes.xlsx'
+        self.file_name_channel = 'diccionario_canales.xlsx'
+        self.file_name_regions = 'diccionario_regiones.xlsx'
         self.path_first_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_dict
         self.path_second_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_client
+        self.path_third_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_channel
+        self.path_fourth_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_regions
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
@@ -100,29 +104,27 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error obtener bytes de documento', optExcInfo=sys.exc_info())
 
+    def download_upload(self, path_sheet,sheet_number,text_sheet):
+        data_sheet = self.getFile(auth, self.file_url)
+        if not data_sheet:
+            return
+        blob_client = self.connectDataLake(path_sheet)
+        if not blob_client:
+            return
+        data_sheet = self.workbookBytesSheet(data_sheet.content,sheet_number)
+        if not data_sheet:
+            return
+        self.putFile(data_sheet,blob_client,text_sheet)
+
     def copyFile(self):
         self.valuesValidation()
         auth = self.connectSharepoint()
         if not auth:
             return
-        data_first_sheet = self.getFile(auth, self.file_url)
-        if not data_first_sheet:
-            return
-        blob_client = self.connectDataLake(self.path_first_sheet)
-        if not blob_client:
-            return
-        first_sheet = self.workbookBytesSheet(data_first_sheet.content,0)
-        if not first_sheet:
-            return
-        self.putFile(first_sheet, blob_client,'Diccionario Ventas')
-        # LOAD SECOND SHEET
-        blob_client = self.connectDataLake(self.path_second_sheet)
-        if not blob_client:
-            return
-        second_sheet = self.workbookBytesSheet(data_first_sheet.content,1)
-        if not second_sheet:
-            return
-        self.putFile(second_sheet, blob_client,'Diccionario Clientes')
+        self.download_upload(self.path_first_sheet ,0,'Diccionario Ventas')
+        self.download_upload(self.path_second_sheet,1,'Diccionario Clientes')
+        self.download_upload(self.path_third_sheet ,2,'Diccionario Canales')
+        self.download_upload(self.path_fourth_sheet,3,'Diccionario Regiones')
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
