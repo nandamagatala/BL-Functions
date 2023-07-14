@@ -104,7 +104,7 @@ class SharepointToDataLake():
         except Exception as e:
             self.log.error('Error obtener bytes de documento', optExcInfo=sys.exc_info())
 
-    def download_upload(self, path_sheet,sheet_number,text_sheet):
+    def download_upload(self,auth, path_sheet,sheet_number,text_sheet):
         data_sheet = self.getFile(auth, self.file_url)
         if not data_sheet:
             return
@@ -121,10 +121,10 @@ class SharepointToDataLake():
         auth = self.connectSharepoint()
         if not auth:
             return
-        self.download_upload(self.path_first_sheet ,0,'Diccionario Ventas')
-        self.download_upload(self.path_second_sheet,1,'Diccionario Clientes')
-        self.download_upload(self.path_third_sheet ,2,'Diccionario Canales')
-        self.download_upload(self.path_fourth_sheet,3,'Diccionario Regiones')
+        self.download_upload(auth,self.path_first_sheet ,0,'Diccionario Ventas')
+        self.download_upload(auth,self.path_second_sheet,1,'Diccionario Clientes')
+        self.download_upload(auth,self.path_third_sheet ,2,'Diccionario Canales')
+        self.download_upload(auth,self.path_fourth_sheet,3,'Diccionario Regiones')
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
