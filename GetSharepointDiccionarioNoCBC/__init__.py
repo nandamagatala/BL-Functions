@@ -19,10 +19,12 @@ class SharepointToDataLake():
         self.file_name_client = 'diccionario_clientes.xlsx'
         self.file_name_channel = 'diccionario_canales.xlsx'
         self.file_name_regions = 'diccionario_regiones.xlsx'
-        self.path_first_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_dict
+        self.file_name_currency = 'diccionario_divisas.xlsx'
+        self.path_first_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_dict
         self.path_second_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_client
-        self.path_third_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_channel
+        self.path_third_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_channel
         self.path_fourth_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_regions
+        self.path_fifth_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_currency
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
@@ -125,6 +127,7 @@ class SharepointToDataLake():
         self.download_upload(auth,self.path_second_sheet,1,'Diccionario Clientes')
         self.download_upload(auth,self.path_third_sheet ,2,'Diccionario Canales')
         self.download_upload(auth,self.path_fourth_sheet,3,'Diccionario Regiones')
+        self.download_upload(auth,self.path_fifth_sheet ,4,'Diccionario Divisas')
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
