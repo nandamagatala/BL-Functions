@@ -15,7 +15,7 @@ class SharepointToDataLake():
     def __init__(self):
         self.actual_date = '{dt.year}/{dt.month}/{dt.day}'.format(dt = datetime.now())
 
-        self.file_name = 'MODELOS.csv'
+        self.file_name = 'MODELOS.xlsx'
         self.path = os.environ.get('BLOB_BASE_MODELOS_BELIV')
         self.url = os.environ.get('URL_SHAREPOINT_FINANCE')
         self.client_id = os.environ.get('SHAREPOINT_FINANCE_CLIENT_ID')
@@ -60,24 +60,6 @@ class SharepointToDataLake():
             return blob_client
         except Exception as e:
             self.log.error('Error credenciales de data lake azure', optExcInfo=sys.exc_info())
-
-    def create_csv(self, data: Response, sheet_name: str):
-        try:
-            self.log.info(f'Convirtiendo el archivo a csv')
-            
-            bytes_file_obj = io.BytesIO()
-            bytes_file_obj.write(data.content)
-            bytes_file_obj.seek(0) #set file object to start
-
-            #read excel file and each sheet into pandas dataframe 
-            df = pd.read_excel(bytes_file_obj, engine='openpyxl', sheet_name=sheet_name)
-            new_data = df.to_csv(index=None, header=True)
-
-            self.log.info('Se convirtió el archivo de forma exitosa')
-
-            return new_data
-        except Exception as e:
-            self.log.error('Error cargar documento a data lake azure', optExcInfo=sys.exc_info())
     
     def putFile(self, data: Response, blob_client: BlobClient, file_name: str):
         try:
@@ -98,13 +80,11 @@ class SharepointToDataLake():
             return
         
         file_name = f'{self.actual_date}/{self.file_name}'
-        data = self.create_csv(data, 'DATA')
-
         blob_client = self.connectDataLake(file_name)
         if not blob_client:
             return
         
-        self.putFile(data, blob_client, file_name)
+        self.putFile(data.content, blob_client, file_name)
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
