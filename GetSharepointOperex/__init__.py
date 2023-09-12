@@ -23,7 +23,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('OPEREX_URL_SHAREPOINT_FINANCE')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, self.actual_date, 'Operex')
+        self.log = GlobalLog(self.file_name, self.actual_date.replace('/0','/'), 'Operex')
 
     def valuesValidation(self):
         for attr, value in vars(self).items():

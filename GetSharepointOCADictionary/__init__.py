@@ -23,7 +23,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('OCA_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, self.actual_date, 'Daily Sales USA Dictionary - OCA')
+        self.log = GlobalLog(self.file_name, self.actual_date.replace('/0','/'), 'Daily Sales USA Dictionary - OCA')
 
     def valuesValidation(self):
         for attr, value in vars(self).items():
