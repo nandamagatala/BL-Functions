@@ -23,7 +23,7 @@ class SharepointToDataLake():
         self.file_url = os.environ.get('OCA_DISPATCH_SALES_URL_SHAREPOINT_BELIV_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'OCA Dispatch Sales')
+        self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'OCA Dispatch Sales')
 
     def valuesValidation(self):
         for attr, value in vars(self).items():

@@ -131,7 +131,6 @@ class SharepointToDataLake():
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
-    print('iniciando proceso')
     runSharepoint.log.info(f'Inicio de Función Sharepoint {runSharepoint.file_name_dict}', ignore=False)
     runSharepoint.copyFile()
     runSharepoint.log.info(f'Fin de Función Sharepoint {runSharepoint.file_name_dict}', ignore=False)

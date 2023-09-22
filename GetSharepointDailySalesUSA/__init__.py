@@ -23,7 +23,7 @@ class SharepointToDataLake():
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
         ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
-        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Daily Sales')
+        self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'Daily Sales')
 
     def valuesValidation(self):
         if not self.file_name:

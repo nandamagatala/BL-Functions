@@ -11,7 +11,7 @@ from GetSharepointAgencies.GlobalLog import GlobalLog
 class SharepointToDataLake():
     def __init__(self):
         ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
-        
+
         self.file_name = 'AGENCIES.xlsx'
         self.path = os.environ.get('BLOB_BASE_AGENCIES_BELIV') + ACTUAL_DATE + "/" + self.file_name
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')

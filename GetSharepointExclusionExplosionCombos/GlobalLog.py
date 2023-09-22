@@ -50,7 +50,7 @@ class GlobalLog:
                 "mensaje": [msg],
                 "contenido":[str(exception_object)[:200] if exception_object else "N/A"],
             })], ignore_index=True)
-        #self.blob_client.upload_blob(self.df.to_csv(sep="|", header=True, index=False, encoding = 'utf-8'), overwrite=True)
+        self.blob_client.upload_blob(self.df.to_csv(sep="|", header=True, index=False, encoding = 'utf-8'), overwrite=True)
         if exit:
             sys.exit()
 
