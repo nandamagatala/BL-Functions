@@ -104,6 +104,15 @@ class SharepointToDataLake():
             if not blob_client:
                 return
             self.putFile(data_customers, blob_client, file_name)
+        elif self.file_name == 'dic_hb.csv':
+            # Se carga la data de customers
+            file_name = f'{self.actual_date}/{self.file_name}'
+            data_customers = self.create_csv(data, 'Master')
+            blob_client = self.connectDataLake(file_name)
+            if not blob_client:
+                return
+            self.putFile(data_customers, blob_client, file_name)
+
         else:
             # Se carga la data de customers
             file_name = f'{self.actual_date}/{self.file_name}'
@@ -117,7 +126,8 @@ def main(mytimer: func.TimerRequest) -> None:
     lista_sharepoint = [
     ("dic_mp.csv", os.environ.get('MP_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')),
     ("dic_oca.csv", os.environ.get('OCA_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')),
-    ("dic_bigeasy.csv", os.environ.get('BIG_EASY_DICTIONARY_URL_SHAREPOINT_BELIV_DATA'))
+    ("dic_bigeasy.csv", os.environ.get('BIG_EASY_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')),
+    ("dic_hb.csv", os.environ.get('HB_DICTIONARY_URL_SHAREPOINT_BELIV_DATA'))
     ]
     
     for archivo, ruta in lista_sharepoint:
