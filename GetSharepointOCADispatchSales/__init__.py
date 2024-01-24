@@ -15,7 +15,7 @@ class SharepointToDataLake():
     def __init__(self):
         ACTUAL_DATE = datetime.today().strftime('%Y/%m/%d')
         
-        self.file_name = 'OCA_Orders_Mod_23.csv'
+        self.file_name = 'OCA_Orders.csv'
         self.path = os.environ.get('BLOB_BASE_OCA_DISPATCH_SALES') + ACTUAL_DATE + "/" + self.file_name
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
