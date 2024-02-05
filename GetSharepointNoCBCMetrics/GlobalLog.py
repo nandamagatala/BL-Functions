@@ -14,6 +14,14 @@ class GlobalLog:
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.log_container = os.environ.get('LOG_CONTAINER')
         self.log_file = os.environ.get('LOG_FILE') + str(int(time.time())) + ".csv"
+        # Transformar la fecha a formato dd/mm/yyyy
+        month = actual_date.split("/")[1]
+        day = actual_date.split("/")[0]
+        if len(month) == 1:
+            month = "0" + month
+        if len(day) == 1:
+            day = "0" + day
+        actual_date = day + "/" + month + "/" + actual_date.split("/")[2]
         self.path = actual_date + "/" + self.log_file
         blob_service_client = BlobServiceClient.from_connection_string(self.dl_connection)
         self.blob_client = blob_service_client.get_blob_client(container=self.log_container, blob=self.path)
