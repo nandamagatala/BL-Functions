@@ -9,7 +9,7 @@ from azure.storage.blob import BlobServiceClient, BlobClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
-from GetSharepointOCADictionary.GlobalLog import GlobalLog
+from GetSharepointNielsenDictionary.GlobalLog import GlobalLog
 
 class SharepointToDataLake():
     def __init__(self):
@@ -91,4 +91,3 @@ def main(mytimer: func.TimerRequest) -> None:
     runSharepoint.log.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
     runSharepoint.log.info(f'Fin de Función Sharepoint {runSharepoint.file_name}', ignore=False)
-    
