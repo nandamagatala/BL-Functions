@@ -14,7 +14,7 @@ class GlobalLog:
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.log_container = os.environ.get('LOG_CONTAINER')
         self.log_file = os.environ.get('LOG_FILE') + str(int(time.time())) + ".csv"
-        # Transformar la fecha a formato de yyyy/m/d a yyyy/mm/dd
+        # Transformar la fecha a formato yyyy/mm/dd
         month = actual_date.split("/")[1]
         day = actual_date.split("/")[2]
         if len(month) == 1:

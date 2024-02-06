@@ -6,7 +6,7 @@ from azure.storage.blob import BlobServiceClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
-from GetSharepointBigEasy.GlobalLog import GlobalLog
+from GetSharepointLif.GlobalLog import GlobalLog
 
 class SharepointToDataLake():
     def __init__(self):
