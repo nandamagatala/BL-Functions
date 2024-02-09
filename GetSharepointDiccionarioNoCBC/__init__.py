@@ -20,15 +20,18 @@ class SharepointToDataLake():
         self.file_name_channel = 'diccionario_canales.xlsx'
         self.file_name_regions = 'diccionario_regiones.xlsx'
         self.file_name_currency = 'diccionario_divisas.xlsx'
+        self.file_name_china = 'diccionario_china.xlsx'
         self.path_first_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_dict
         self.path_second_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_client
         self.path_third_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_channel
         self.path_fourth_sheet = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_regions
         self.path_fifth_sheet  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_currency
+        self.path_china  = os.environ.get('BLOB_NO_CBC_DICCIONARIO_BELIV') + "/" + self.file_name_china
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
         self.file_url = os.environ.get('NO_CBC_DICCIONARIO_URL_SHAREPOINT_BELIV_DATA')
+        self.file_url_china = os.environ.get('CHINA_DICTIONARY_URL_SHAREPOINT')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
         self.log = GlobalLog(self.file_name_dict, ACTUAL_DATE, "Diccionario de SKU'S No CBC")
@@ -107,7 +110,10 @@ class SharepointToDataLake():
             self.log.error('Error obtener bytes de documento', optExcInfo=sys.exc_info())
 
     def download_upload(self,auth, path_sheet,sheet_number,text_sheet):
-        data_sheet = self.getFile(auth, self.file_url)
+        if text_sheet == 'Diccionario China':
+            data_sheet = self.getFile(auth, self.file_url_china)            
+        else:
+            data_sheet = self.getFile(auth, self.file_url)
         if not data_sheet:
             return
         blob_client = self.connectDataLake(path_sheet)
@@ -128,6 +134,7 @@ class SharepointToDataLake():
         self.download_upload(auth,self.path_third_sheet ,2,'Diccionario Canales')
         self.download_upload(auth,self.path_fourth_sheet,3,'Diccionario Regiones')
         self.download_upload(auth,self.path_fifth_sheet ,4,'Diccionario Divisas')
+        self.download_upload(auth,self.path_china ,0,'Diccionario China')
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
