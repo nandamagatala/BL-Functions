@@ -5,7 +5,6 @@ from azure.storage.blob import BlobServiceClient
 from office365.sharepoint.files.file import File
 from openpyxl import load_workbook, Workbook
 from datetime import date
-import base64
 import sys
 import io
 import os
