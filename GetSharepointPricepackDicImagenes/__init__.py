@@ -13,7 +13,7 @@ class SharepointToDataLake():
         ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
 
         self.file_name = 'Diccionario Imagenes.xlsx'
-        self.path = os.environ.get('BLOB_BASE_PRICEPACK_DIC_IMAGENES') + ACTUAL_DATE + "/" + self.file_name
+        self.path = os.environ.get('BLOB_BASE_PRICEPACK_DIC_IMAGENES') + self.file_name
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
