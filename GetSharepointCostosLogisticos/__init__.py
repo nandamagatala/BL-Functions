@@ -1,5 +1,6 @@
 import os
 import sys
+import azure.functions as func
 from datetime import datetime
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
@@ -101,7 +102,7 @@ class SharepointToDataLake():
             return
         self.putFile(data, blob_client)
 
-def main() -> None:
+def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
     runSharepoint.log.info(f'Inicio de Función Sharepoint List {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
