@@ -6,9 +6,9 @@ from azure.storage.blob import BlobServiceClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
-from GlobalLog import GlobalLog # Comentar esta línea en prd
-from dotenv import load_dotenv # Comentar esta línea en prd
-# from GetSharepointLif.GlobalLog import GlobalLog # Comentar esta línea en debug
+from GetSharepointLif.GlobalLog import GlobalLog # Comentar esta línea en debug
+# from GlobalLog import GlobalLog # Comentar esta línea en prd
+# from dotenv import load_dotenv # Comentar esta línea en prd
 
 class SharepointToDataLake():
     def __init__(self):
@@ -19,28 +19,28 @@ class SharepointToDataLake():
         # Nombre del archivo a descargar
         self.file_name = "LIF-conversion-cajas.xlsx"
 
-        # Carga del archivo .env
-        load_dotenv() # Comentar esta línea en prd
+        # # Carga del archivo .env
+        # load_dotenv() # Comentar esta línea en prd
 
-        # # Carga de variables de entorno por el ambiente de la Azure Function (comentar en debug)
-        # self.path = os.environ.get("BLOB_BASE_LIF_BELIV") + ACTUAL_DATE + "/" + self.file_name
-        # self.url = os.environ.get("URL_SHAREPOINT_BELIV_DATA")
-        # self.client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
-        # self.client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
-        # self.file_url = os.environ.get("LIF_CONVERSION_URL_SHAREPOINT_BELIV_DATA")
-        # self.dl_connection = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
-        # self.container = os.environ.get("CONTAINER")
-        # self.log = GlobalLog(self.file_name, ACTUAL_DATE, "Lif")
-
-        # Carga de variables de entorno por el archivo .env (comentar en prd)
-        self.path = os.getenv("BLOB_BASE_LIF_BELIV") + ACTUAL_DATE + "/" + self.file_name
-        self.url = os.getenv("URL_SHAREPOINT_BELIV_DATA")
-        self.client_id = os.getenv("SHAREPOINT_BELIV_DATA_CLIENT_ID")
-        self.client_secret = os.getenv("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
-        self.file_url = os.getenv("LIF_CONVERSION_URL_SHAREPOINT_BELIV_DATA")
-        self.dl_connection = os.getenv("STORAGE_DLBELIVDATA_CONNECTION")
-        self.container = os.getenv("CONTAINER")
+        # Carga de variables de entorno por el ambiente de la Azure Function (comentar en debug)
+        self.path = os.environ.get("BLOB_BASE_LIF_BELIV") + ACTUAL_DATE + "/" + self.file_name
+        self.url = os.environ.get("URL_SHAREPOINT_BELIV_DATA")
+        self.client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
+        self.client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+        self.file_url = os.environ.get("LIF_CONVERSION_URL_SHAREPOINT_BELIV_DATA")
+        self.dl_connection = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
+        self.container = os.environ.get("CONTAINER")
         self.log = GlobalLog(self.file_name, ACTUAL_DATE, "Lif")
+
+        # # Carga de variables de entorno por el archivo .env (comentar en prd)
+        # self.path = os.getenv("BLOB_BASE_LIF_BELIV") + ACTUAL_DATE + "/" + self.file_name
+        # self.url = os.getenv("URL_SHAREPOINT_BELIV_DATA")
+        # self.client_id = os.getenv("SHAREPOINT_BELIV_DATA_CLIENT_ID")
+        # self.client_secret = os.getenv("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+        # self.file_url = os.getenv("LIF_CONVERSION_URL_SHAREPOINT_BELIV_DATA")
+        # self.dl_connection = os.getenv("STORAGE_DLBELIVDATA_CONNECTION")
+        # self.container = os.getenv("CONTAINER")
+        # self.log = GlobalLog(self.file_name, ACTUAL_DATE, "Lif")
 
     # Función que valida que todos los valores del entorno hayan cargado correctamente
     def values_validation(self):
@@ -180,8 +180,8 @@ class SharepointToDataLake():
         self.put_file(data, blob_client)
 
 # Definición de la función main
-def main(): # Comentar esta línea en prd
-# def main(mytimer: func.TimerRequest) -> None: # Comentar esta línea en debug
+# def main(): # Comentar esta línea en prd
+def main(mytimer: func.TimerRequest) -> None: # Comentar esta línea en debug
 
     # Instancia de la clase que realiza el proceso de pasar del Sharepoint al Data Lake
     run_sharepoint = SharepointToDataLake()
@@ -195,5 +195,5 @@ def main(): # Comentar esta línea en prd
     # Log que indica la finalización de la función de Sharepoint
     run_sharepoint.log.info("Fin de Función Sharepoint", ignore=False)
 
-# Llamada a la función main (en debug)
-main() # Comentar esta línea en prd
+# # Llamada a la función main (en debug)
+# main() # Comentar esta línea en prd
