@@ -3,6 +3,7 @@ import pandas as pd
 from io import BytesIO
 from datetime import date
 import azure.functions as func
+from openpyxl import load_workbook
 from azure.storage.blob import BlobServiceClient
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
@@ -182,15 +183,49 @@ class SharepointToDataLake():
         # Extraer solo la hoja "Detalle fuentes" del Excel
         try:
 
-            # Carga el archivo Excel en un DataFrame usando pandas
-            excel_data = pd.read_excel(BytesIO(data.content), sheet_name="Detalle fuentes")
+            # Carga del archivo Excel en un objeto de BytesIO
+            excel_content = BytesIO(data.content)
 
-            # Guarda el DataFrame en memoria como un archivo Excel
+            # Carga del archivo con openpyxl para acceder a los hipervínculos
+            workbook = load_workbook(excel_content, data_only=True)
+            sheet = workbook["Detalle fuentes"]
+
+            # Lista para almacenar los datos, extrayendo los hipervínculos
+            data = []
+
+            sharepoint_base_url = "https://mariposacbc.sharepoint.com/"
+
+            # Iteración sobre las filas del documento
+            for row in sheet.iter_rows(min_row=7, values_only=False):
+
+                # Lista para almacenar los datos de cada una de las filas iteradas
+                row_data = []
+
+                # Iteración sobre las columnas del documento excluyendo la primera que está vacía
+                for cell in row[1:]:
+
+                    # Obtención del link de la celda en caso tenga uno
+                    if (cell.hyperlink):
+                        link = cell.hyperlink.target.replace("../../../../../../../", sharepoint_base_url)
+                        row_data.append(link)
+
+                    # En cualquier otro caso se obtiene el valor de la celda
+                    else:
+                        row_data.append(cell.value)
+
+                # Agregación de la fila al dataset
+                data.append(row_data)
+
+            # Creación de un DataFrame de pandas con los datos obtenidos
+            columns = [cell.value for cell in sheet[6][1:]]
+            df = pd.DataFrame(data, columns=columns)
+
+            # Instancia del objeto BytesIO para escribir el output
             output = BytesIO()
 
-            # Lectura de la hoja del detalle de las fuentes necesaria
+            # Almacenamiento del DataFrame en memoria como un archivo Excel
             with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-                excel_data.to_excel(writer, index=False, sheet_name="Detalle fuentes")
+                df.to_excel(writer, index=False, sheet_name="Detalle fuentes")
 
             # Mover el puntero al inicio del stream
             output.seek(0)
