@@ -9,9 +9,9 @@ class GlobalLog:
     def __init__(self, filename, actual_date, fuente):
         self.filename = filename
         self.log = self.get_logger_debug(f'Extracción Sharepoint {filename}')
-        self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
-        self.log_container = os.environ.get('LOG_CONTAINER')
-        self.log_file = os.environ.get('LOG_FILE') + str(int(time.time())) + ".csv"
+        self.dl_connection = "DefaultEndpointsProtocol=https;AccountName=dlbelivdataprod;AccountKey=RvATTFM6WOKosdVRYx6750rySSj/zbsCKnyPULftDECHzO+WLofKo8Dez8tN0BOXLlzqliSEUBhR+AStIW7Rwg==;EndpointSuffix=core.windows.net"#os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
+        self.log_container = "logs"#os.environ.get('LOG_CONTAINER')
+        self.log_file = "log_"#os.environ.get('LOG_FILE') + str(int(time.time())) + ".csv"
         # Transformar la fecha a formato yyyy/mm/dd
         month = actual_date.split("/")[1]
         day = actual_date.split("/")[2]
