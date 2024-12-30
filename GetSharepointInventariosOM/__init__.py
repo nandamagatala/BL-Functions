@@ -15,7 +15,7 @@ class SharepointToDataLake():
             1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
             7: "Julio", 8: "Agosto", 9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
-        mes_actual = 11
+        mes_actual = datetime.now().month
         MONTH = meses[mes_actual]
         YEAR = str(datetime.now().year)
         ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
@@ -33,7 +33,7 @@ class SharepointToDataLake():
             self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')     
 
         self.container = os.environ.get('CONTAINER')
-        self.path = f"{os.environ.get('BLOB_BASE_INVENTARIOS_OM')}{ACTUAL_DATE}/{self.file_name}"  
+        self.path = f"{os.environ.get('BLOB_BASE_INVENTARIOS_OM')}{YEAR}/{self.file_name}"  
         self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'Inventarios OM')
     
     def valuesValidation(self):
