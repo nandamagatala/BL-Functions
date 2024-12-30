@@ -110,7 +110,7 @@ class SharepointToDataLake():
             return
         self.putFile(data, blob_client)
 
-def main():
+def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
     runSharepoint.log.info(f'Inicio de Función Sharepoint List {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
