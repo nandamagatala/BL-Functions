@@ -24,7 +24,7 @@ class SharepointToDataLake():
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-        self.sharepoint_path = (os.environ.get("PATH_DB_INVENTARIOS_OM"))+"/"+YEAR+"/"+self.file_name
+        self.sharepoint_path = (os.environ.get("PATH_DB_INVENTARIOS_OM"))+YEAR+"/"+self.file_name
         
         # storage
         if env_mode == "DEV":
@@ -33,7 +33,7 @@ class SharepointToDataLake():
             self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')     
 
         self.container = os.environ.get('CONTAINER')
-        self.path = f"{os.environ.get('BLOB_BASE_INVENTARIOS_OM')}{YEAR}/{self.file_name}"  
+        self.path = f"{os.environ.get('BLOB_BASE_INVENTARIOS_OM')}{ACTUAL_DATE}/{self.file_name}"  
         self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'Inventarios OM')
     
     def valuesValidation(self):
