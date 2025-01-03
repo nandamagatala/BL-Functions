@@ -15,7 +15,7 @@ class SharepointToDataLake():
             1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
             7: "Julio", 8: "Agosto", 9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
-        mes_actual = 11
+        mes_actual = datetime.now().month
         MONTH = meses[mes_actual]
         YEAR = str(datetime.now().year)
         ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
@@ -24,7 +24,7 @@ class SharepointToDataLake():
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-        self.sharepoint_path = (os.environ.get("PATH_DB_INVENTARIOS_OM"))+"/"+YEAR+"/"+self.file_name
+        self.sharepoint_path = (os.environ.get("PATH_DB_INVENTARIOS_OM"))+YEAR+"/"+self.file_name
         
         # storage
         if env_mode == "DEV":
