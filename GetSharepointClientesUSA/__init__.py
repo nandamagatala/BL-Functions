@@ -12,7 +12,7 @@ import azure.functions as func
 
 class SharepointToDataLake():
     def __init__(self):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+        ACTUAL_DATE = date.today().strftime('%Y/%m/%d')
        
         self.file_name = 'ClientesUSA.xlsx'
         self.path = os.environ.get('BLOB_BASE_CLIENTES_USA') + ACTUAL_DATE + "/" + self.file_name
