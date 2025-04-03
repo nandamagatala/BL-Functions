@@ -3,12 +3,14 @@ import os
 import sys
 import time
 import pandas as pd
+
 from azure.storage.blob import BlobServiceClient
+
 class GlobalLog:
 
     def __init__(self, filename, actual_date, fuente):
         self.filename = filename
-        self.log = self.get_logger_debug(f'Extracción Sharepoint {filename}')
+        self.log = self.get_logger_debug(f'Inicio de Función Sharepoint {filename}')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.log_container = os.environ.get('LOG_CONTAINER')
         self.log_file = os.environ.get('LOG_FILE') + str(int(time.time())) + ".csv"
@@ -28,12 +30,9 @@ class GlobalLog:
 
     def get_logger_debug(self, msg):
         logger = logging.getLogger(msg)
-        #logger.addHandler(AzureEventHandler(connection_string=''))
+        
         logger.setLevel(logging.INFO)
-        #logger.warning('este es un warning')
-        #logger.debug('este es un debug')
-        #logger.error('este es un error')
-        #logger.info('este es un info')
+        
         return logger
 
     def add_log(self, msg, exit, tipo, optExcInfo = None):
@@ -62,7 +61,7 @@ class GlobalLog:
         self.blob_client.upload_blob(self.df.to_csv(sep="|", header=True, index=False, encoding = 'utf-8'), overwrite=True)
         if exit:
             sys.exit()
-            
+
     def error(self, msg, ignore=False, exit=True, optExcInfo=None):
         self.log.error(msg)
         if ignore:

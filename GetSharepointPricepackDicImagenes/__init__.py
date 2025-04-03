@@ -14,10 +14,10 @@ class SharepointToDataLake():
 
         self.file_name = 'Diccionario Imagenes.xlsx'
         self.path = os.environ.get('BLOB_BASE_PRICEPACK_DIC_IMAGENES') + self.file_name
+        self.file_url = os.environ.get('PRICEPACK_DIC_IMAGENES_URL_SHAREPOINT_DATA')
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-        self.file_url = os.environ.get('PRICEPACK_DIC_IMAGENES_URL_SHAREPOINT_DATA')
         self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
         self.container = os.environ.get('CONTAINER')
         self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Diccionario de Imagenes Pricepack')
@@ -93,6 +93,6 @@ class SharepointToDataLake():
 
 def main(mytimer: func.TimerRequest) -> None:
     runSharepoint = SharepointToDataLake()
-    runSharepoint.log.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}', ignore=True)
+    runSharepoint.log.info(f'Inicio de Función Sharepoint {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
-    runSharepoint.log.info(f'Fin de Función Sharepoint {runSharepoint.file_name}', ignore=True)
+    runSharepoint.log.info(f'Fin de Función Sharepoint {runSharepoint.file_name}', ignore=False)

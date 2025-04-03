@@ -11,7 +11,7 @@ from GetSharepointClientes.GlobalLog import GlobalLog
 
 class SharepointToDataLake():
     def __init__(self):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
+        ACTUAL_DATE = date.today().strftime('%Y/%m/%d')
 
         self.file_name = 'CLIENTES.xlsx'
         self.path = os.environ.get('BLOB_BASE_CLIENTES_BELIV') + ACTUAL_DATE + "/" + self.file_name

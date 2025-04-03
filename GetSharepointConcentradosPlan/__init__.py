@@ -1,44 +1,49 @@
-from datetime import date
+import os
+import sys
+import azure.functions as func
+from datetime import datetime
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 from azure.storage.blob import BlobServiceClient
 from .GlobalLog import GlobalLog
-
-import os
-import sys
-import azure.functions as func
-
+        
 
 class SharepointToDataLake():
-    def __init__(self, filename, blob_base, sharepoint_url):
-        ACTUAL_DATE = str(date.today().year) + "/" + str(date.today().month) + "/" + str(date.today().day)
-       
-        self.file_name = filename
-        self.path = blob_base + ACTUAL_DATE + "/" + self.file_name
+    def __init__(self) -> None:
+        ACTUAL_DATE=datetime.today().strftime('%Y/%m/%d')
+        env_mode = os.environ.get("ENV_MODE")
+        self.file_name = "costo_produccion_concentrado_plan.xlsx"
         self.url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
         self.client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
         self.client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-        self.file_url = sharepoint_url
-        self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
-        self.container = os.environ.get('CONTAINER')
-        self.log = GlobalLog(self.file_name, ACTUAL_DATE, 'Daily Sales')
+        self.sharepoint_path = os.environ.get("PATH_DB_COSTOS_CONCENTRADOS_PLAN")
+        
+        # storage
+        if env_mode == "DEV":
+            self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION_DEV')
+        else:
+            self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
 
+        self.container = os.environ.get('CONTAINER')
+        self.path = f"{os.environ.get('BLOB_BASE_COSTOS_CONCENTRADOS_PLAN')}{ACTUAL_DATE}/{self.file_name}"  
+        self.log = GlobalLog(self.file_name, ACTUAL_DATE.replace('/0','/'), 'Costo concentrados plan')
+    
     def valuesValidation(self):
         if not self.file_name:
             self.log.error('Error hace falta valor de propiedad file_name', exit=False)
-        if not self.path:
-            self.log.error('Error hace falta valor de propiedad path', exit=False)
         if not self.url:
             self.log.error('Error hace falta valor de propiedad url', exit=False)
         if not self.client_id:
             self.log.error('Error hace falta valor de propiedad client_id', exit=False)
         if not self.client_secret:
             self.log.error('Error hace falta valor de propiedad client_secret', exit=False)
-        if not self.file_url:
-            self.log.error('Error hace falta valor de propiedad file_url', exit=False)
+        if not self.sharepoint_path:
+            self.log.error('Error hace falta valor de propiedad sharepoint_path', exit=False)
         if not self.dl_connection:
             self.log.error('Error hace falta valor de propiedad dl_connection', exit=False)
+        if not self.path:
+            self.log.error('Error hace falta valor de propiedad path', exit=False)
         if not self.container:
             self.log.error('Error hace falta valor de propiedad container', exit=False)
         return True
@@ -51,12 +56,12 @@ class SharepointToDataLake():
             return auth
         except Exception as e:
             self.log.error(f'Error credenciales de sharepoint', optExcInfo = sys.exc_info())
-
+    
     def getFile(self, auth):
         try:
             self.log.info(f'Obtener documento {self.file_name}')
             client = ClientContext(self.url, auth)
-            data = File.open_binary(client, self.file_url)
+            data = File.open_binary(client, self.sharepoint_path)
             if data.status_code != 200:
                 self.log.error(f'Error no se encontró documento {self.file_name}', exit=False)
                 return
@@ -98,16 +103,7 @@ class SharepointToDataLake():
         self.putFile(data, blob_client)
 
 def main(mytimer: func.TimerRequest) -> None:
-    blob_base = os.environ.get('BLOB_BASE_INVENTORY_SUPPLY_DICTIONARY')
-    url_sharepoint = os.environ.get('INVENTORY_DICTIONARY_URL_SHAREPOINT_SUPPLY')
-    runSharepoint = SharepointToDataLake('Diccionario.xlsx',blob_base,url_sharepoint)
-    runSharepoint.log.info(f'Inicio de Función Sharepoint Dictionary_Supply.xlsx', ignore=False)
+    runSharepoint = SharepointToDataLake()
+    runSharepoint.log.info(f'Inicio de Función Sharepoint List {runSharepoint.file_name}', ignore=False)
     runSharepoint.copyFile()
-    runSharepoint.log.info(f'Fin de Función Sharepoint Dictionary_Supply.xlsx', ignore=False)
-
-    blob_base = os.environ.get('BLOB_BASE_INVENTORY_SUPPLY_DATA')
-    url_sharepoint = os.environ.get('INVENTORY_DATA_URL_SHAREPOINT_SUPPLY')
-    runSharepoint = SharepointToDataLake('FormatoFinalInventariosExternos.xlsx',blob_base,url_sharepoint)
-    runSharepoint.log.info(f'Inicio de Función Sharepoint FormatoFinalInventariosExternos.xlsx', ignore=False)
-    runSharepoint.copyFile()
-    runSharepoint.log.info(f'Fin de Función Sharepoint FormatoFinalInventariosExternos.xlsx', ignore=False)
+    runSharepoint.log.info(f'Fin de Función Sharepoint List {runSharepoint.file_name}', ignore=False)

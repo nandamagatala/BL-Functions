@@ -1,4 +1,4 @@
-# TimerTrigger - Sharepoint MATERIALES
+# TimerTrigger - Sharepoint Lif
 
 - Almacenar documento en INPUT
 - Configuración temporal para cada mes
@@ -22,4 +22,4 @@
 - Mostrar error en caso no pueda accesar a Sharepoint
 - Mostrar error en caso no pueda obtener documento excel
 - Mostrar error en caso no pueda accesar a Data Lake Azure
-- Mostrar error en caso no pueda cargar documento 
+- Mostrar error en caso no pueda cargar documento
