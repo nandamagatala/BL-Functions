@@ -6,7 +6,7 @@ from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 
-# ----------------------------- Configuration -----------------------------
+# ----------------------------- Configuration ---------------------------
 
 # Azure Blob Storage Configuration
 dl_connection = "DefaultEndpointsProtocol=https;AccountName=dlbelivdatadev;AccountKey=Zk8Ywcx+S6rDXvlfKCfpaahKWB1w9cbqnYAy20GtetOEIjjfLUd3XAhO3uAqRA1+WBzb8JA+aEHu+AStLM88+Q==;EndpointSuffix=core.windows.net"
