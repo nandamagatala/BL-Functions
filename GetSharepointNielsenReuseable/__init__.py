@@ -10,22 +10,31 @@ from office365.sharepoint.files.file import File
 
 # Azure Blob Storage Configuration
 dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
+print(dl_connection)
 container_name = os.environ.get('CONTAINER')
+print(container_name)
 #upload_path = 'nielsen/beliv_centro_america/jugos_nectares/prod/2025/03/17/DiccionarioConjuntoNielsen.xlsx'
 upload_path='nielsen/beliv_centro_america/jugos_nectares/dev/2025/03/17/DiccionarioConjuntoNielsen.xlsx'
 
 # SharePoint Configuration
 sharepoint_url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
+print(sharepoint_url)
 file_url =  os.environ.get('NIELSEN_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')
+print(file_url)
 file_name = 'DiccionarioConjuntoNielsen.xlsx'
+print(file_name)
 
 # Client ID and Secret 
 client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
+print(client_id)
 client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
+print('client_secret')
+print(client_secret)
 
 # ----------------------------- SharePoint Authentication -----------------------------
 
 auth = AuthenticationContext(sharepoint_url)
+print(auth)
 if not auth.acquire_token_for_app(client_id=client_id, client_secret=client_secret):
     print("Failed to authenticate with SharePoint.")
     sys.exit(1)
