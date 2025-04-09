@@ -6,7 +6,7 @@ from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 
-# ----------------------------- Configuration -----------------------------
+
 
 # Azure Blob Storage Configuration
 dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
