@@ -28,7 +28,7 @@ print(file_name)
 client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
 print(client_id)
 client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-print('client_secr')
+print('client_secret')
 print(client_secret)
 
 # ----------------------------- SharePoint Authentication -----------------------------
