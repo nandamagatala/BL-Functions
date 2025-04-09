@@ -11,49 +11,49 @@ import logging
 # Azure Blob Storage Configuration
 dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
 print(dl_connection)
-logger.info(dl_connection)
+logging.info(dl_connection)
 container_name = os.environ.get('CONTAINER')
-logger.info(container_name)
+logging.info(container_name)
 #upload_path = 'nielsen/beliv_centro_america/jugos_nectares/prod/2025/03/17/DiccionarioConjuntoNielsen.xlsx'
 upload_path='nielsen/beliv_centro_america/jugos_nectares/dev/2025/03/17/DiccionarioConjuntoNielsen.xlsx'
 
 # SharePoint Configuration
 sharepoint_url = os.environ.get('URL_SHAREPOINT_BELIV_DATA')
-logger.info(sharepoint_url)
+logging.info(sharepoint_url)
 file_url =  os.environ.get('NIELSEN_DICTIONARY_URL_SHAREPOINT_BELIV_DATA')
-logger.info(file_url)
+logging.info(file_url)
 file_name = 'DiccionarioConjuntoNielsen.xlsx'
-logger.info(file_name)
+logging.info(file_name)
 
 # Client ID and Secret 
 client_id = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_ID')
-logger.info(client_id)
+logging.info(client_id)
 client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
-logger.info('client_secret')
-logger.info(client_secret)
+logging.info('client_secret')
+logging.info(client_secret)
 
 # ----------------------------- SharePoint Authentication -----------------------------
 
 auth = AuthenticationContext(sharepoint_url)
-logger.info(auth)
+logging.info(auth)
 if not auth.acquire_token_for_app(client_id=client_id, client_secret=client_secret):
-    logger.info("Failed to authenticate with SharePoint.")
+    logging.info("Failed to authenticate with SharePoint.")
     sys.exit(1)
 
 ctx = ClientContext(sharepoint_url, auth)
 web = ctx.web
 ctx.load(web)
 ctx.execute_query()
-logger.info(f"Connected to SharePoint Site: {web.properties['Title']}")
+logging.info(f"Connected to SharePoint Site: {web.properties['Title']}")
 
 # ----------------------------- Fetching File from SharePoint -----------------------------
 
 try:
     response = File.open_binary(ctx, file_url)
     file_content = response.content
-    logger.info(f"File '{file_name}' successfully fetched from SharePoint.")
+    logging.info(f"File '{file_name}' successfully fetched from SharePoint.")
 except Exception as e:
-    logger.info(f"Error fetching file from SharePoint: {e}")
+    logging.info(f"Error fetching file from SharePoint: {e}")
     sys.exit(1)
 
 # ----------------------------- Azure Blob Storage Upload -----------------------------
@@ -64,7 +64,7 @@ try:
     
     # Upload file to Blob Storage
     blob_client.upload_blob(file_content, overwrite=True)
-    logger.info(f"File '{file_name}' successfully uploaded to Azure Blob Storage at path: {upload_path}")
+    logging.info(f"File '{file_name}' successfully uploaded to Azure Blob Storage at path: {upload_path}")
 except Exception as e:
-    logger.info(f"Error uploading file to Blob Storage: {e}")
+    logging.info(f"Error uploading file to Blob Storage: {e}")
     sys.exit(1)
