@@ -36,25 +36,25 @@ def main(mytimer: func.TimerRequest) -> None:
     try:
         auth = AuthenticationContext(sharepoint_url)
         if not auth.acquire_token_for_app(client_id=client_id, client_secret=client_secret):
-            logging.error(\"Failed to authenticate with SharePoint.\")
+            logging.error("Failed to authenticate with SharePoint ")
             return
 
         ctx = ClientContext(sharepoint_url, auth)
         web = ctx.web
         ctx.load(web)
         ctx.execute_query()
-        logging.info(f\"Connected to SharePoint Site: {web.properties['Title']}\")
+        logging.info("Connected to SharePoint Site ")
     except Exception as e:
-        logging.error(f\"Authentication or connection failed: {e}\")
+        logging.error("Authentication or connection failed ")
         return
 
     # ----------------------------- Fetching File from SharePoint -----------------------------
     try:
         response = File.open_binary(ctx, file_url)
         file_content = response.content
-        logging.info(f\"File '{file_name}' successfully fetched from SharePoint.\")
+        logging.info("File successfully fetched from SharePoint ")
     except Exception as e:
-        logging.error(f\"Error fetching file from SharePoint: {e}\")
+        logging.error("Error fetching file from SharePoint")
         return
 
     # ----------------------------- Azure Blob Storage Upload -----------------------------
@@ -64,6 +64,6 @@ def main(mytimer: func.TimerRequest) -> None:
 
         # Upload file to Blob Storage
         blob_client.upload_blob(file_content, overwrite=True)
-        logging.info(f\"File '{file_name}' successfully uploaded to Azure Blob Storage at path: {upload_path}\")
+        logging.info("File  successfully uploaded to Azure Blob Storage at path")
     except Exception as e:
-        logging.error(f\"Error uploading file to Blob Storage: {e}\")
+        logging.error("Error uploading file to Blob Storage ")
