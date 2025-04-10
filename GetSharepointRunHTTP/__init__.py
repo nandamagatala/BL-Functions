@@ -4,7 +4,7 @@ import requests
 import os
 
 
-def main(req: func.HttpRequest) -> func.HttpResponse:
+def main(mytimer: func.TimerRequest) -> None:
     logging.info("Triggered Azure Function to call another Azure Function.")
 
     try:
