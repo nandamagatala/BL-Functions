@@ -2,10 +2,16 @@
   "scriptFile": "__init__.py",
   "bindings": [
     {
-      "name": "mytimer",
-      "type": "timerTrigger",
+      "authLevel": "function",  // or "anonymous" for no key
+      "type": "httpTrigger",
       "direction": "in",
-      "schedule": "0 0 11 * * *"
+      "name": "req",
+      "methods": ["get", "post"]
+    },
+    {
+      "type": "http",
+      "direction": "out",
+      "name": "$return"
     }
   ]
 }
