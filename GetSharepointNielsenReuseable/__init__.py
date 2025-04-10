@@ -8,7 +8,7 @@ from office365.sharepoint.files.file import File
 import logging
 import azure.functions as func  # Required for Azure Functions
 
-def main(mytimer: func.TimerRequest) -> None:
+def main(req: func.HttpRequest) -> func.HttpResponse:
     # Azure Blob Storage Configuration
     dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
     logging.info(dl_connection)
