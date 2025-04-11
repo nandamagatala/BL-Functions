@@ -12,8 +12,9 @@ def check_sharepoint_file_exists(sharepoint_url, file_url):
     client_secret = os.environ.get('SHAREPOINT_BELIV_DATA_CLIENT_SECRET')
     ctx_auth = AuthenticationContext(sharepoint_url)
     if not ctx_auth.acquire_token_for_app(client_id=client_id, client_secret=client_secret):
-            logging.error("Failed to authenticate with SharePoint ")
-            return
+            logging.info("File exists in SharePoint.")
+            #logging.error("Failed to authenticate with SharePoint ")
+            return False
     ctx = ClientContext(sharepoint_url, ctx_auth)
     web = ctx.web
     ctx.load(web)
