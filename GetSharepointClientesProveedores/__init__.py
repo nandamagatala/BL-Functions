@@ -22,7 +22,7 @@ class SharepointToDataLake():
         if env_mode == "DEV":
             self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION_DEV')
         else:
-            self.dl_connection = "DefaultEndpointsProtocol=https;AccountName=dlbelivdataprod;AccountKey=RvATTFM6WOKosdVRYx6750rySSj/zbsCKnyPULftDECHzO+WLofKo8Dez8tN0BOXLlzqliSEUBhR+AStIW7Rwg==;EndpointSuffix=core.windows.net"
+            self.dl_connection = os.environ.get('STORAGE_DLBELIVDATA_CONNECTION')
 
         self.container = os.environ.get('CONTAINER')
         self.path = f"{os.environ.get('BLOB_BASE_CLIENTES_PROVEEDORES')}{ACTUAL_DATE}/{self.file_name}"  
