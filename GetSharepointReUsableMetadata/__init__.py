@@ -5,8 +5,6 @@ import azure.functions as func
 from office365.sharepoint.client_context import ClientContext
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from databricks import sql
-from keyvault_client import get_secret  # Assumes you're using a secret retriever like before
-
 
 def check_sharepoint_file_exists(sharepoint_url, file_url):
     ctx_auth = AuthenticationContext(sharepoint_url)
@@ -28,9 +26,9 @@ def check_sharepoint_file_exists(sharepoint_url, file_url):
 
 def insert_execution_record(config_id, file_name, file_path):
     try:
-        server_hostname = get_secret("databricks-server-hostname")
-        http_path = get_secret("databricks-http-path")
-        token = get_secret("databricks-personal-access-token")
+        server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
+        http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
+        token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
 
         connection = sql.connect(
             server_hostname=server_hostname,
@@ -69,7 +67,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     try:
         server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
         http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
-        token = get_secret("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
+        token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
 
         connection = sql.connect(
             server_hostname=server_hostname,
