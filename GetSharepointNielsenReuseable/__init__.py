@@ -67,3 +67,4 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("File  successfully uploaded to Azure Blob Storage at path")
     except Exception as e:
         logging.error("Error uploading file to Blob Storage ")
+    return func.HttpResponse("Success: File fetched from SharePoint and uploaded to Blob Storage", status_code=200)
