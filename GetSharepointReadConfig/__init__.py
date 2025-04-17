@@ -34,24 +34,18 @@ def get_file_last_modified(ctx, file_url):
     return file.time_last_modified.replace(tzinfo=None)
 
 # ------------------------- Logic Implementation -------------------------
-def get_active_configs(cursor):
-    cursor.execute("SELECT * FROM beliv_prd.synexis.File_Ingestion_Config WHERE active_flag = true")
-    cols = [col[0] for col in cursor.description]
-    return [dict(zip(cols, row)) for row in cursor.fetchall()]
-
-def insert_batch_record(cursor, total_files):
+def insert_batch_record(cursor):
     now = datetime.datetime.utcnow()
     batch_id = f"BATCH-{now.strftime('%Y%m%d_%H%M%S')}"
     insert_sql = '''
         INSERT INTO beliv_prd.synexis.file_ingestion_batch (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
-            total_files, successful_files, failed_files, inserted_at, last_updated_at,is_valid_for_ingestion
-, comments
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)
+            total_files, successful_files, failed_files, inserted_at, last_updated_at, is_valid_for_ingestion, comments
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     '''
     cursor.execute(insert_sql, (
         batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
-        -1, -1, -1, now, now, False,"Batch in progress, end time will be updated later"
+        -1, -1, -1, now, now, False, "Batch in progress, end time will be updated later"
     ))
     return batch_id
 
@@ -63,7 +57,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # DB Connection
         conn = get_db_connection()
         cursor = conn.cursor()
-        configs = get_active_configs(cursor)
 
         # SharePoint Connection
         sharepoint_url = os.environ.get("URL_SHAREPOINT_BELIV_DATA")
@@ -71,12 +64,28 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
         ctx = connect_to_sharepoint(sharepoint_url, client_id, client_secret)
 
+        # Fetch active configs
+        cursor.execute("SELECT * FROM beliv_prd.synexis.File_Ingestion_Config WHERE active_flag = true")
+        cols = [col[0] for col in cursor.description]
+        rows = cursor.fetchall()
 
-        
-        batch_id = None
-        if configs:
-            batch_id = insert_batch_record(cursor, len(configs))
-            conn.commit()
+        if not rows:
+            return func.HttpResponse(
+                json.dumps({
+                    "status": "no_active_configs",
+                    "message": "No active configurations found",
+                    "file_count": 0
+                }, default=str),
+                status_code=200,
+                mimetype="application/json"
+            )
+
+        # Insert batch record
+        batch_id = insert_batch_record(cursor)
+        conn.commit()
+
+        # Format configs with batch_id
+        configs = [dict(**dict(zip(cols, row)), batch_id=batch_id) for row in rows]
 
         return func.HttpResponse(
             json.dumps({
