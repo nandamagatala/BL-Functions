@@ -45,12 +45,13 @@ def insert_batch_record(cursor, total_files):
     insert_sql = '''
         INSERT INTO beliv_prd.synexis.file_ingestion_batch (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
-            total_files, successful_files, failed_files, inserted_at, last_updated_at, comments
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            total_files, successful_files, failed_files, inserted_at, last_updated_at,is_valid_for_ingestion
+, comments
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)
     '''
     cursor.execute(insert_sql, (
         batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
-        total_files, -1, -1, now, now, "Batch in progress, end time will be updated later"
+        -1, -1, -1, now, now, False,"Batch in progress, end time will be updated later"
     ))
     return batch_id
 
@@ -70,36 +71,19 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
         ctx = connect_to_sharepoint(sharepoint_url, client_id, client_secret)
 
-        now = datetime.datetime.utcnow()
-        eligible_configs = []
 
-        for config in configs:
-            file_url = config.get("file_path")
-            refresh_time = config.get("refresh_time")
-
-            if not file_url or not refresh_time:
-                continue
-
-            try:
-                modified_time = get_file_last_modified(ctx, file_url)
-                elapsed_minutes = (now - modified_time).total_seconds() / 60
-                if elapsed_minutes >= int(refresh_time):
-                    eligible_configs.append(config)
-                    logging.info(f"File {file_url} is due for refresh ({elapsed_minutes:.2f} mins ago)")
-            except Exception as e:
-                logging.warning(f"Failed to process file {file_url}: {str(e)}")
-
+        
         batch_id = None
-        if eligible_configs:
-            batch_id = insert_batch_record(cursor, len(eligible_configs))
+        if configs:
+            batch_id = insert_batch_record(cursor, len(configs))
             conn.commit()
 
         return func.HttpResponse(
             json.dumps({
                 "status": "success",
                 "batch_id": batch_id,
-                "file_count": len(eligible_configs),
-                "configs": eligible_configs
+                "file_count": len(configs),
+                "configs": configs
             }, default=str),
             status_code=200,
             mimetype="application/json"
