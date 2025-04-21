@@ -56,12 +56,13 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
             raise ValueError("Missing required configuration values")
 
-        if not isinstance(sharepoint_file_path, str) or not sharepoint_file_path.startswith("/sites"):
-            raise ValueError("Invalid SharePoint file path: must start with /sites/...")
-        logging.info("cred assing")
+        #if not isinstance(sharepoint_file_path, str) or not sharepoint_file_path.startswith("/sites"):
+        #    raise ValueError("Invalid SharePoint file path: must start with /sites/...")
+        logging.info("cred assing 2")
         # ------------------ Connect to DB & Insert Start Record ------------------
         conn = get_db_connection()
         cursor = conn.cursor()
+        logging.info("cred assing 21")
         logging.info("{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
