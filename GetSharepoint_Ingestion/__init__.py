@@ -1,0 +1,160 @@
+import os
+import json
+import logging
+import datetime
+import azure.functions as func
+from azure.storage.blob import BlobServiceClient
+from office365.runtime.auth.authentication_context import AuthenticationContext
+from office365.sharepoint.client_context import ClientContext
+from office365.sharepoint.files.file import File
+import databricks.sql as sql  # Databricks SQL connection
+
+# --------------------------- Databricks DB Connection ---------------------------
+def get_db_connection():
+    server_hostname = os.environ.get("DATABRICKS_HOSTNAME")
+    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
+    token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
+    return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
+
+# --------------------------- Azure Function Entry -------------------------------
+def main(req: func.HttpRequest) -> func.HttpResponse:
+    logging.info("Starting SharePoint to Blob ingestion process")
+
+    ingestion_start = datetime.datetime.utcnow()
+    ingestion_end = None
+    status = "in_progress"
+    error_message = ""
+    records_ingested = 0
+    triggered_by = "prateek@beliv.com"
+    comments = "Ingested from SharePoint to Blob"
+    conn = None
+    cursor = None
+    execution_id = None
+
+    try:
+        # Parse incoming config
+        config = req.get_json()
+        file_name = config.get("file_name")
+        config_id = config.get("config_id")
+        sharepoint_site_url = config.get("sharepoint_site_url")
+        sharepoint_file_path = config.get("sharepoint_file_path")
+        target_folder_path_adls = config.get("target_folder_path_adls")
+        batch_id = config.get("batch_id")
+        source_type = config.get("source_type", "SharePoint")
+        file_path = config.get("file_path")
+
+        # Env variables
+        blob_connection_str = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
+        container_name = os.environ.get("CONTAINER")
+        client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
+        client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+
+        if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
+            raise ValueError("Missing required configuration values")
+
+        # ------------------ Connect to DB & Insert Start Record ------------------
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        insert_sql = """
+            INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
+                config_id, file_name, file_path, source_type, ingestion_date,
+                status, ingestion_start, error_message, last_updated_at,
+                records_ingested, triggered_by, comments, batch_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        cursor.execute(insert_sql, (
+            config_id, file_name, file_path, source_type, ingestion_start.date(),
+            status, ingestion_start, "", ingestion_start,
+            records_ingested, triggered_by, comments, batch_id
+        ))
+        conn.commit()
+
+        # Get generated execution_id (Databricks returns it if SELECT after INSERT works)
+        execution_id = cursor.execute("SELECT MAX(execution_id) FROM beliv_prd.synexis.File_Ingestion_Execution").fetchone()[0]
+        logging.info(f"Inserted initial log. Execution ID: {execution_id}")
+
+        # ------------------ Connect to SharePoint ------------------
+        auth = AuthenticationContext(sharepoint_site_url)
+        if not auth.acquire_token_for_app(client_id, client_secret):
+            raise Exception("SharePoint authentication failed")
+
+        ctx = ClientContext(sharepoint_site_url, auth)
+        logging.info("Connected to SharePoint")
+
+        # ------------------ Fetch File from SharePoint ------------------
+        file_response = File.open_binary(ctx, sharepoint_file_path)
+        file_content = file_response.content
+        logging.info(f"Fetched file from SharePoint: {file_name}")
+
+        # ------------------ Upload to Azure Blob ------------------
+        blob_path = f"{target_folder_path_adls}/{file_name}"
+        blob_service = BlobServiceClient.from_connection_string(blob_connection_str)
+        blob_client = blob_service.get_blob_client(container=container_name, blob=blob_path)
+
+        blob_client.upload_blob(file_content, overwrite=True)
+        logging.info(f"Uploaded file to Blob Storage at: {blob_path}")
+
+        # ------------------ Update Execution Table with Success ------------------
+        ingestion_end = datetime.datetime.utcnow()
+        status = "success"
+        update_sql = """
+            UPDATE beliv_prd.synexis.File_Ingestion_Execution
+            SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
+            WHERE execution_id = ?
+        """
+        cursor.execute(update_sql, (
+            status, ingestion_end, "", ingestion_end, execution_id
+        ))
+        conn.commit()
+        logging.info(f"Updated execution log for ID {execution_id}")
+
+        # Close connections
+        cursor.close()
+        conn.close()
+
+        return func.HttpResponse(
+            json.dumps({
+                "status": "success",
+                "message": f"File '{file_name}' uploaded to blob successfully.",
+                "batch_id": batch_id,
+                "blob_path": blob_path
+            }),
+            status_code=200,
+            mimetype="application/json"
+        )
+
+    except Exception as e:
+        error_message = str(e)
+        status = "failed"
+        ingestion_end = datetime.datetime.utcnow()
+        logging.error(f"Error: {error_message}")
+
+        # Update the record if execution_id is available
+        if cursor and execution_id:
+            try:
+                update_sql = """
+                    UPDATE beliv_prd.synexis.File_Ingestion_Execution
+                    SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
+                    WHERE execution_id = ?
+                """
+                cursor.execute(update_sql, (
+                    status, ingestion_end, error_message, ingestion_end, execution_id
+                ))
+                conn.commit()
+                logging.info(f"Updated execution log with failure for ID {execution_id}")
+            except Exception as log_err:
+                logging.error(f"Failed to update execution log after error: {str(log_err)}")
+
+        if cursor: cursor.close()
+        if conn: conn.close()
+
+        return func.HttpResponse(
+            json.dumps({
+                "status": "failed",
+                "error": error_message
+            }),
+            status_code=500,
+            mimetype="application/json"
+        )
