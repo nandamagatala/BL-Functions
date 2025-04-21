@@ -11,8 +11,8 @@ import databricks.sql as sql  # Databricks SQL connection
 
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
-    server_hostname = os.environ.get("DATABRICKS_HOSTNAME")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
+    server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
+    http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
     token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
     return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
 
