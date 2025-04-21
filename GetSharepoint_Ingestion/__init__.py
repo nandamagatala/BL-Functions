@@ -30,7 +30,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     conn = None
     cursor = None
     execution_id = None
-
+    logging.info("cred assing")
     try:
         # Parse incoming config
         config = req.get_json()
@@ -51,18 +51,18 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         container_name = os.environ.get("CONTAINER")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
-
+        logging.info("cred assing")
         # Validate required inputs
         if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
             raise ValueError("Missing required configuration values")
 
         if not isinstance(sharepoint_file_path, str) or not sharepoint_file_path.startswith("/sites"):
             raise ValueError("Invalid SharePoint file path: must start with /sites/...")
-
+        logging.info("cred assing")
         # ------------------ Connect to DB & Insert Start Record ------------------
         conn = get_db_connection()
         cursor = conn.cursor()
-
+        logging.info("{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
                 config_id, file_name, file_path, source_type, ingestion_date,
