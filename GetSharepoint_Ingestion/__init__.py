@@ -70,7 +70,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("{status}")
         logging.info("{ingestion_start}")
         logging.info("{records_ingested}")
-        logging.info("{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
+        logging.info(f"{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
                 config_id, file_name, file_path, source_type, ingestion_date,
@@ -92,7 +92,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # ------------------ Connect to SharePoint ------------------
         logging.info("Authenticating with SharePoint...")
         auth = AuthenticationContext(sharepoint_site_url)
-        if not auth.acquire_token_for_app(client_id, client_secret):
+        if not auth.acquire_token_for_app(client_id=client_id,client_secret=client_secret):
             raise Exception("SharePoint authentication failed")
 
         ctx = ClientContext(sharepoint_site_url, auth)
