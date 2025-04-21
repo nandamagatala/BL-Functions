@@ -103,7 +103,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # ------------------ Fetch File from SharePoint ------------------
         logging.info(f"Fetching file from SharePoint: {sharepoint_file_path}")
+        logging.info(f" {ctx}")
+        logging.info(f" {sharepoint_file_path}")
+
         file_response = File.open_binary(ctx, sharepoint_file_path)
+        logging.info(f"Successfully fetched file: {file_response}")
         file_content = file_response.content
         logging.info(f"Successfully fetched file: {file_name}")
 
