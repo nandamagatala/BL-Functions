@@ -96,6 +96,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             raise Exception("SharePoint authentication failed")
 
         ctx = ClientContext(sharepoint_site_url, auth)
+        web = ctx.web
+        ctx.load(web)
+        ctx.execute_query()
         logging.info("Connected to SharePoint")
 
         # ------------------ Fetch File from SharePoint ------------------
