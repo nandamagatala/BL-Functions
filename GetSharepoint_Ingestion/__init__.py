@@ -63,6 +63,10 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         conn = get_db_connection()
         cursor = conn.cursor()
         logging.info("cred assing 21")
+        logging.info("{config_id}")
+        logging.info("{file_name}")
+        logging.info("{file_path}")
+        logging.info("{source_type}")
         logging.info("{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
