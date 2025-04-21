@@ -70,7 +70,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("{status}")
         logging.info("{ingestion_start}")
         logging.info("{records_ingested}")
-        logging.info(f"{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
+        #logging.info(f"{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
                 config_id, file_name, file_path, source_type, ingestion_date,
