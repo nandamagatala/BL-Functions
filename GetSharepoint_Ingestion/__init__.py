@@ -43,14 +43,21 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         source_type = config.get("source_type", "SharePoint")
         file_path = config.get("file_path")
 
+        # Debug input
+        logging.info(f"Received config: {json.dumps(config)}")
+
         # Env variables
         blob_connection_str = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
         container_name = os.environ.get("CONTAINER")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
 
+        # Validate required inputs
         if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
             raise ValueError("Missing required configuration values")
+
+        if not isinstance(sharepoint_file_path, str) or not sharepoint_file_path.startswith("/sites"):
+            raise ValueError("Invalid SharePoint file path: must start with /sites/...")
 
         # ------------------ Connect to DB & Insert Start Record ------------------
         conn = get_db_connection()
@@ -71,11 +78,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ))
         conn.commit()
 
-        # Get generated execution_id (Databricks returns it if SELECT after INSERT works)
         execution_id = cursor.execute("SELECT MAX(execution_id) FROM beliv_prd.synexis.File_Ingestion_Execution").fetchone()[0]
         logging.info(f"Inserted initial log. Execution ID: {execution_id}")
 
         # ------------------ Connect to SharePoint ------------------
+        logging.info("Authenticating with SharePoint...")
         auth = AuthenticationContext(sharepoint_site_url)
         if not auth.acquire_token_for_app(client_id, client_secret):
             raise Exception("SharePoint authentication failed")
@@ -84,17 +91,19 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("Connected to SharePoint")
 
         # ------------------ Fetch File from SharePoint ------------------
+        logging.info(f"Fetching file from SharePoint: {sharepoint_file_path}")
         file_response = File.open_binary(ctx, sharepoint_file_path)
         file_content = file_response.content
-        logging.info(f"Fetched file from SharePoint: {file_name}")
+        logging.info(f"Successfully fetched file: {file_name}")
 
         # ------------------ Upload to Azure Blob ------------------
         blob_path = f"{target_folder_path_adls}/{file_name}"
         blob_service = BlobServiceClient.from_connection_string(blob_connection_str)
         blob_client = blob_service.get_blob_client(container=container_name, blob=blob_path)
 
+        logging.info(f"Uploading to Blob Storage: {blob_path}")
         blob_client.upload_blob(file_content, overwrite=True)
-        logging.info(f"Uploaded file to Blob Storage at: {blob_path}")
+        logging.info(f"Uploaded to Blob: {blob_path}")
 
         # ------------------ Update Execution Table with Success ------------------
         ingestion_end = datetime.datetime.utcnow()
@@ -110,7 +119,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         conn.commit()
         logging.info(f"Updated execution log for ID {execution_id}")
 
-        # Close connections
         cursor.close()
         conn.close()
 
@@ -129,9 +137,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         error_message = str(e)
         status = "failed"
         ingestion_end = datetime.datetime.utcnow()
-        logging.error(f"Error: {error_message}")
+        logging.error(f"Error during ingestion: {error_message}")
 
-        # Update the record if execution_id is available
+        # Try to update the execution log if available
         if cursor and execution_id:
             try:
                 update_sql = """
@@ -143,9 +151,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     status, ingestion_end, error_message, ingestion_end, execution_id
                 ))
                 conn.commit()
-                logging.info(f"Updated execution log with failure for ID {execution_id}")
+                logging.info(f"Updated failure log for execution ID {execution_id}")
             except Exception as log_err:
-                logging.error(f"Failed to update execution log after error: {str(log_err)}")
+                logging.error(f"Failed to update error log: {str(log_err)}")
 
         if cursor: cursor.close()
         if conn: conn.close()
