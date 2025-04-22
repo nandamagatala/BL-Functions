@@ -116,20 +116,18 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ))
         conn.commit()
 
-        # ------------------ Update Batch Table ------------------
+        # ------------------ Update Batch Table with Success ------------------
         update_batch_sql = """
             UPDATE beliv_prd.synexis.File_Ingestion_Batch
             SET 
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
+                status = 'success',
                 last_updated_at = ?
             WHERE batch_id = ?
         """
-        cursor.execute(update_batch_sql, (
-            ingestion_end, batch_id
-        ))
+        cursor.execute(update_batch_sql, (ingestion_end, batch_id))
         conn.commit()
-        logging.info(f"Updated batch table for batch ID {batch_id}")
 
         cursor.close()
         conn.close()
@@ -151,7 +149,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ingestion_end = datetime.datetime.utcnow()
         logging.error(f"Error during ingestion: {error_message}")
 
-        # Try to update execution log
+        # Update Execution Table with Failure
         if cursor and execution_id:
             try:
                 update_sql = """
@@ -163,11 +161,10 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     status, ingestion_end, error_message, ingestion_end, execution_id
                 ))
                 conn.commit()
-                logging.info(f"Updated failure log for execution ID {execution_id}")
             except Exception as log_err:
                 logging.error(f"Failed to update error log: {str(log_err)}")
 
-        # Try to update batch table
+        # Update Batch Table with Failure
         if cursor and batch_id:
             try:
                 update_batch_sql = """
@@ -175,16 +172,14 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     SET 
                         total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
+                        status = 'failed',
                         last_updated_at = ?
                     WHERE batch_id = ?
                 """
-                cursor.execute(update_batch_sql, (
-                    ingestion_end, batch_id
-                ))
+                cursor.execute(update_batch_sql, (ingestion_end, batch_id))
                 conn.commit()
-                logging.info(f"Updated batch table with failure info for batch ID {batch_id}")
             except Exception as batch_err:
-                logging.error(f"Failed to update batch log: {str(batch_err)}")
+                logging.error(f"Failed to update batch table: {str(batch_err)}")
 
         if cursor: cursor.close()
         if conn: conn.close()
