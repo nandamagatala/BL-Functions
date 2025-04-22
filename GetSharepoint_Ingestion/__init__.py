@@ -30,7 +30,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     conn = None
     cursor = None
     execution_id = None
-    logging.info("cred assing")
+
     try:
         # Parse incoming config
         config = req.get_json()
@@ -43,7 +43,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         source_type = config.get("source_type", "SharePoint")
         file_path = config.get("file_path")
 
-        # Debug input
         logging.info(f"Received config: {json.dumps(config)}")
 
         # Env variables
@@ -51,26 +50,14 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         container_name = os.environ.get("CONTAINER")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
-        logging.info("cred assing")
-        # Validate required inputs
+
         if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
             raise ValueError("Missing required configuration values")
 
-        #if not isinstance(sharepoint_file_path, str) or not sharepoint_file_path.startswith("/sites"):
-        #    raise ValueError("Invalid SharePoint file path: must start with /sites/...")
-        logging.info("cred assing 2")
         # ------------------ Connect to DB & Insert Start Record ------------------
         conn = get_db_connection()
         cursor = conn.cursor()
-        logging.info("cred assing 21")
-        logging.info("{config_id}")
-        logging.info("{file_name}")
-        logging.info("{file_path}")
-        logging.info("{source_type}")
-        logging.info("{status}")
-        logging.info("{ingestion_start}")
-        logging.info("{records_ingested}")
-        #logging.info(f"{config_id} , {file_name} , {file_path}, {source_type}, {status}, {ingestion_start}, {records_ingested} ,{triggered_by},{batch_id}{}")
+
         insert_sql = """
             INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
                 config_id, file_name, file_path, source_type, ingestion_date,
@@ -92,7 +79,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # ------------------ Connect to SharePoint ------------------
         logging.info("Authenticating with SharePoint...")
         auth = AuthenticationContext(sharepoint_site_url)
-        if not auth.acquire_token_for_app(client_id=client_id,client_secret=client_secret):
+        if not auth.acquire_token_for_app(client_id=client_id, client_secret=client_secret):
             raise Exception("SharePoint authentication failed")
 
         ctx = ClientContext(sharepoint_site_url, auth)
@@ -103,11 +90,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # ------------------ Fetch File from SharePoint ------------------
         logging.info(f"Fetching file from SharePoint: {sharepoint_file_path}")
-        logging.info(f" {ctx}")
-        logging.info(f" {sharepoint_file_path}")
-
         file_response = File.open_binary(ctx, sharepoint_file_path)
-        logging.info(f"Successfully fetched file: {file_response}")
         file_content = file_response.content
         logging.info(f"Successfully fetched file: {file_name}")
 
@@ -132,7 +115,21 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             status, ingestion_end, "", ingestion_end, execution_id
         ))
         conn.commit()
-        logging.info(f"Updated execution log for ID {execution_id}")
+
+        # ------------------ Update Batch Table ------------------
+        update_batch_sql = """
+            UPDATE beliv_prd.synexis.File_Ingestion_Batch
+            SET 
+                total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
+                successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
+                last_updated_at = ?
+            WHERE batch_id = ?
+        """
+        cursor.execute(update_batch_sql, (
+            ingestion_end, batch_id
+        ))
+        conn.commit()
+        logging.info(f"Updated batch table for batch ID {batch_id}")
 
         cursor.close()
         conn.close()
@@ -154,7 +151,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ingestion_end = datetime.datetime.utcnow()
         logging.error(f"Error during ingestion: {error_message}")
 
-        # Try to update the execution log if available
+        # Try to update execution log
         if cursor and execution_id:
             try:
                 update_sql = """
@@ -169,6 +166,25 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 logging.info(f"Updated failure log for execution ID {execution_id}")
             except Exception as log_err:
                 logging.error(f"Failed to update error log: {str(log_err)}")
+
+        # Try to update batch table
+        if cursor and batch_id:
+            try:
+                update_batch_sql = """
+                    UPDATE beliv_prd.synexis.File_Ingestion_Batch
+                    SET 
+                        total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
+                        failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
+                        last_updated_at = ?
+                    WHERE batch_id = ?
+                """
+                cursor.execute(update_batch_sql, (
+                    ingestion_end, batch_id
+                ))
+                conn.commit()
+                logging.info(f"Updated batch table with failure info for batch ID {batch_id}")
+            except Exception as batch_err:
+                logging.error(f"Failed to update batch log: {str(batch_err)}")
 
         if cursor: cursor.close()
         if conn: conn.close()
