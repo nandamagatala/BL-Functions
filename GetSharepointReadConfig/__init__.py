@@ -45,7 +45,7 @@ def insert_batch_record(cursor):
     '''
     cursor.execute(insert_sql, (
         batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
-        -1, -1, -1, now, now, False, "Batch in progress, end time will be updated later"
+        -1, -1, -1, now, now, False, "Batch in progress"
     ))
     return batch_id
 
