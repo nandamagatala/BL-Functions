@@ -124,10 +124,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
                 status = 'success',
                 is_valid_for_ingestion= TRUE,
+                end_time=?,
                 last_updated_at = ?
             WHERE batch_id = ?
         """
-        cursor.execute(update_batch_sql, (ingestion_end, batch_id))
+        cursor.execute(update_batch_sql, (ingestion_end,ingestion_end, batch_id))
         conn.commit()
 
         cursor.close()
@@ -175,10 +176,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
                         status = 'failed',
                         is_valid_for_ingestion= TRUE,
+                        end_time=?,
                         last_updated_at = ?
                     WHERE batch_id = ?
                 """
-                cursor.execute(update_batch_sql, (ingestion_end, batch_id))
+                cursor.execute(update_batch_sql, (ingestion_end,ingestion_end, batch_id))
                 conn.commit()
             except Exception as batch_err:
                 logging.error(f"Failed to update batch table: {str(batch_err)}")
