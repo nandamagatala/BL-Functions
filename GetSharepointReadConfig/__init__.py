@@ -40,7 +40,7 @@ def insert_batch_record(cursor):
     insert_sql = '''
         INSERT INTO beliv_prd.synexis.file_ingestion_batch (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
-            total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_file
+            total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_files
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     '''
     cursor.execute(insert_sql, (
