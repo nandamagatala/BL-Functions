@@ -40,12 +40,12 @@ def insert_batch_record(cursor):
     insert_sql = '''
         INSERT INTO beliv_prd.synexis.file_ingestion_batch (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
-            total_files, successful_files, failed_files, inserted_at, last_updated_at, is_valid_for_ingestion
+            total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_file
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     '''
     cursor.execute(insert_sql, (
         batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
-        -1, -1, -1, now, now, False
+        -1, -1, -1, now, now, -1
     ))
     return batch_id
 
