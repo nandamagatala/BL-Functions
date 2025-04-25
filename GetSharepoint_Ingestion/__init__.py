@@ -123,7 +123,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
                 status = 'success',
-                is_valid_for_ingestion= TRUE,
                 end_time=?,
                 last_updated_at = ?
             WHERE batch_id = ?
@@ -175,7 +174,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                         total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
                         status = 'failed',
-                        is_valid_for_ingestion= TRUE,
                         end_time=?,
                         last_updated_at = ?
                     WHERE batch_id = ?
