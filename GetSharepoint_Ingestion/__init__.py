@@ -17,6 +17,19 @@ def get_db_connection():
     token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
     return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
 
+# --------------------------- Retry Helper ---------------------------
+def execute_with_retry(cursor, query, params=(), max_retries=3, retry_wait=1):
+    for attempt in range(max_retries):
+        try:
+            cursor.execute(query, params)
+            return
+        except Exception as e:
+            if "DELTA_METADATA_CHANGED" in str(e) and attempt < max_retries - 1:
+                logging.warning(f"Delta metadata changed, retrying... ({attempt + 1}/{max_retries})")
+                time.sleep(retry_wait)
+            else:
+                raise e
+
 # --------------------------- Azure Function Entry -------------------------------
 def main(req: func.HttpRequest) -> func.HttpResponse:
     logging.info("Starting SharePoint to Blob ingestion process")
@@ -67,7 +80,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
-        cursor.execute(insert_sql, (
+        execute_with_retry(cursor, insert_sql, (
             config_id, file_name, file_path, source_type, ingestion_start.date(),
             status, ingestion_start, "", ingestion_start,
             records_ingested, triggered_by, comments, batch_id
@@ -112,7 +125,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
             WHERE execution_id = ?
         """
-        cursor.execute(update_sql, (
+        execute_with_retry(cursor, update_sql, (
             status, ingestion_end, "", ingestion_end, execution_id
         ))
         conn.commit()
@@ -124,11 +137,10 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
                 status = 'success',
-                end_time=?,
-                last_updated_at = ?
+                end_time = ?, last_updated_at = ?
             WHERE batch_id = ?
         """
-        cursor.execute(update_batch_sql, (ingestion_end,ingestion_end, batch_id))
+        execute_with_retry(cursor, update_batch_sql, (ingestion_end, ingestion_end, batch_id))
         conn.commit()
 
         cursor.close()
@@ -160,7 +172,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
                     WHERE execution_id = ?
                 """
-                cursor.execute(update_sql, (
+                execute_with_retry(cursor, update_sql, (
                     status, ingestion_end, error_message, ingestion_end, execution_id
                 ))
                 conn.commit()
@@ -177,11 +189,10 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                         total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
                         status = 'failed',
-                        end_time=?,
-                        last_updated_at = ?
+                        end_time = ?, last_updated_at = ?
                     WHERE batch_id = ?
                 """
-                cursor.execute(update_batch_sql, (ingestion_end,ingestion_end, batch_id))
+                execute_with_retry(cursor, update_batch_sql, (ingestion_end, ingestion_end, batch_id))
                 conn.commit()
                 time.sleep(1)
             except Exception as batch_err:
