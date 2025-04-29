@@ -145,7 +145,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         cursor.close()
         conn.close()
-        time.sleep(1)
 
         return func.HttpResponse(
             json.dumps({
@@ -176,7 +175,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     status, ingestion_end, error_message, ingestion_end, execution_id
                 ))
                 conn.commit()
-                time.sleep(1)
             except Exception as log_err:
                 logging.error(f"Failed to update error log: {str(log_err)}")
 
@@ -194,7 +192,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 """
                 execute_with_retry(cursor, update_batch_sql, (ingestion_end, ingestion_end, batch_id))
                 conn.commit()
-                time.sleep(1)
             except Exception as batch_err:
                 logging.error(f"Failed to update batch table: {str(batch_err)}")
 
