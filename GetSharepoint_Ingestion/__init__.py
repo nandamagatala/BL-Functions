@@ -24,11 +24,12 @@ def execute_with_retry(cursor, query, params=(), max_retries=3, retry_wait=1):
             cursor.execute(query, params)
             return
         except Exception as e:
-            if "DELTA_METADATA_CHANGED" in str(e) and attempt < max_retries - 1:
+            raise e
+            '''if "DELTA_METADATA_CHANGED" in str(e) and attempt < max_retries - 1:
                 logging.warning(f"Delta metadata changed, retrying... ({attempt + 1}/{max_retries})")
                 time.sleep(retry_wait)
             else:
-                raise e
+                raise e'''
 
 # --------------------------- Azure Function Entry -------------------------------
 def main(req: func.HttpRequest) -> func.HttpResponse:
@@ -136,7 +137,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             SET 
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
-                status = 'success',
+                status = CASE WHEN status = 'failed' THEN 'failed' ELSE 'success' END,
                 end_time = ?, last_updated_at = ?
             WHERE batch_id = ?
         """
