@@ -24,8 +24,12 @@ def execute_with_retry(cursor, query, params=(), max_retries=3, retry_wait=1):
             cursor.execute(query, params)
             return
         except Exception as e:
-            if "DELTA_METADATA_CHANGED" in str(e) and attempt < max_retries - 1:
-                logging.warning(f"Delta metadata changed, retrying... ({attempt + 1}/{max_retries})")
+            error_str = str(e)
+            if (
+                ("DELTA_METADATA_CHANGED" in error_str or "ConcurrentAppendException" in error_str)
+                and attempt < max_retries - 1
+            ):
+                logging.warning(f"{error_str}, retrying... ({attempt + 1}/{max_retries})")
                 time.sleep(retry_wait)
             else:
                 raise e
