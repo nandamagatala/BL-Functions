@@ -61,6 +61,12 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         source_type = config.get("source_type", "SharePoint")
         file_path = config.get("file_path")
 
+        # Append date hierarchy (YYYY/MM/DD) to the ADLS path
+        today = datetime.datetime.utcnow()
+        date_path = today.strftime("%Y/%m/%d")
+        target_folder_path_adls = f"{target_folder_path_adls.rstrip('/')}/{date_path}"
+        logging.info(f"Final target ADLS path: {target_folder_path_adls}")
+
         logging.info(f"Received config: {json.dumps(config)}")
 
         # Env variables
