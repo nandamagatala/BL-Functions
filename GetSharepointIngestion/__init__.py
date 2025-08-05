@@ -12,10 +12,15 @@ import databricks.sql as sql  # Databricks SQL connection
 
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
-    server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
-    http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
+    server_hostname = os.environ.get("DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
     token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
+    if not server_hostname or not http_path or not token:
+        raise ValueError("Databricks connection environment variables missing")
     return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
+
+# --------------------------- Databricks DB Connection  ---------------------------
+
 
 # --------------------------- Retry Helper ---------------------------
 def execute_with_retry(cursor, query, params=(), max_retries=3, retry_wait=1):
@@ -43,7 +48,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     status = "in_progress"
     error_message = ""
     records_ingested = 0
-    triggered_by = "prateek@beliv.com"
+    triggered_by = os.environ.get("TRIGGERED_BY_EMAIL", "default@domain.com")
     comments = "Ingested from SharePoint to Blob"
     conn = None
     cursor = None
@@ -74,6 +79,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         container_name = os.environ.get("CONTAINER")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+        ingest_aud_table = os.environ.get("SYNEXYS_INGESTION_AUDIT_TABLE")
+        ingest_batch_table = os.environ.get("SYNEXYS_INGESTION_BATCH_TABLE")
 
         if not all([file_name, sharepoint_site_url, sharepoint_file_path, target_folder_path_adls, blob_connection_str, container_name]):
             raise ValueError("Missing required configuration values")
@@ -83,7 +90,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         cursor = conn.cursor()
 
         insert_sql = """
-            INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
+            INSERT INTO ingest_aud_table (
                 config_id, file_name, file_path, source_type, ingestion_date,
                 status, ingestion_start, error_message, last_updated_at,
                 records_ingested, triggered_by, comments, batch_id
@@ -97,7 +104,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ))
         conn.commit()
 
-        execution_id = cursor.execute("SELECT MAX(execution_id) FROM beliv_prd.synexis.File_Ingestion_Execution").fetchone()[0]
+        execution_id = cursor.execute("SELECT MAX(execution_id) FROM ingest_aud_table where config_id = config_id ").fetchone()[0]
         logging.info(f"Inserted initial log. Execution ID: {execution_id}")
 
         # ------------------ Connect to SharePoint ------------------
@@ -131,7 +138,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ingestion_end = datetime.datetime.utcnow()
         status = "success"
         update_sql = """
-            UPDATE beliv_prd.synexis.File_Ingestion_Execution
+            UPDATE ingest_aud_table
             SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
             WHERE execution_id = ?
         """
@@ -142,7 +149,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # ------------------ Update Batch Table with Success ------------------
         update_batch_sql = """
-            UPDATE beliv_prd.synexis.File_Ingestion_Batch
+            UPDATE ingest_batch_table
             SET 
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
@@ -177,7 +184,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         if cursor and execution_id:
             try:
                 update_sql = """
-                    UPDATE beliv_prd.synexis.File_Ingestion_Execution
+                    UPDATE ingest_aud_table
                     SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
                     WHERE execution_id = ?
                 """
@@ -192,7 +199,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         if cursor and batch_id:
             try:
                 update_batch_sql = """
-                    UPDATE beliv_prd.synexis.File_Ingestion_Batch
+                    UPDATE ingest_batch_table
                     SET 
                         total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,
