@@ -10,24 +10,36 @@ from office365.sharepoint.files.file import File
 
 # ------------------------- DB and SharePoint Setup -------------------------
 def get_db_connection():
-    server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
-    http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
+    logging.info("Establishing Databricks SQL connection...")
+    server_hostname = os.environ.get("DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
     token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
+
+    if not all([server_hostname, http_path, token]):
+        raise ValueError("Missing required Databricks connection environment variables")
 
     connection = sql.connect(
         server_hostname=server_hostname,
         http_path=http_path,
         access_token=token
     )
+    logging.info("Successfully connected to Databricks")
     return connection
 
 def connect_to_sharepoint(site_url, client_id, client_secret):
+    logging.info("Authenticating to SharePoint...")
+    if not all([site_url, client_id, client_secret]):
+        raise ValueError("Missing SharePoint environment variables")
+    
     auth = AuthenticationContext(site_url)
     if not auth.acquire_token_for_app(client_id, client_secret):
         raise Exception("SharePoint authentication failed")
+    
+    logging.info("Connected to SharePoint")
     return ClientContext(site_url, auth)
 
 def get_file_last_modified(ctx, file_url):
+    logging.info(f"Fetching last modified time for file: {file_url}")
     file = ctx.web.get_file_by_server_relative_url(file_url)
     ctx.load(file)
     ctx.execute_query()
@@ -35,6 +47,7 @@ def get_file_last_modified(ctx, file_url):
 
 # ------------------------- Logic Implementation -------------------------
 def insert_batch_record(cursor):
+    logging.info("Inserting new batch record...")
     now = datetime.datetime.utcnow()
     batch_id = f"BATCH-{now.strftime('%Y%m%d_%H%M%S')}"
     insert_sql = '''
@@ -47,6 +60,7 @@ def insert_batch_record(cursor):
         batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
         -1, -1, -1, now, now, -1
     ))
+    logging.info(f"Inserted batch record with batch_id: {batch_id}")
     return batch_id
 
 # ------------------------- Azure Function Entry Point -------------------------
@@ -55,21 +69,27 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
     try:
         # DB Connection
+        logging.info("Connecting to Databricks...")
         conn = get_db_connection()
         cursor = conn.cursor()
 
         # SharePoint Connection
+        logging.info("Connecting to SharePoint...")
         sharepoint_url = os.environ.get("URL_SHAREPOINT_BELIV_DATA")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
         ctx = connect_to_sharepoint(sharepoint_url, client_id, client_secret)
 
         # Fetch active configs
+        logging.info("Fetching active ingestion configs from database...")
         cursor.execute("SELECT * FROM beliv_prd.synexis.File_Ingestion_Config WHERE active_flag = true")
         cols = [col[0] for col in cursor.description]
         rows = cursor.fetchall()
 
+        logging.info(f"Retrieved {len(rows)} config records")
+
         if not rows:
+            logging.warning("No active ingestion configurations found.")
             return func.HttpResponse(
                 json.dumps({
                     "status": "no_active_configs",
@@ -86,6 +106,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # Format configs with batch_id
         configs = [dict(**dict(zip(cols, row)), batch_id=batch_id) for row in rows]
+        logging.info(f"Prepared response with batch_id: {batch_id}")
 
         return func.HttpResponse(
             json.dumps({
@@ -99,5 +120,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     except Exception as e:
-        logging.error(f"Unhandled exception: {str(e)}")
-        return func.HttpResponse(f"Error: {str(e)}", status_code=500)
+        logging.error(f"Unhandled exception: {str(e)}", exc_info=True)
+        return func.HttpResponse(
+            json.dumps({"status": "failed", "error": str(e)}),
+            status_code=500,
+            mimetype="application/json"
+        )
