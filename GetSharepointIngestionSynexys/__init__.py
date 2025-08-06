@@ -114,7 +114,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         ))
         conn.commit()
 
-        execution_id = cursor.execute("SELECT MAX(execution_id) FROM ingest_aud_table where config_id = config_id ").fetchone()[0]
+        cursor.execute(f"SELECT MAX(execution_id) FROM {ingest_aud_table} WHERE config_id = ?", (config_id,))
+        execution_id = cursor.fetchone()[0]
+
         logging.info(f"Inserted initial log. Execution ID: {execution_id}")
 
         # ------------------ Connect to SharePoint ------------------
