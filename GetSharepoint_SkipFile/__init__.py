@@ -7,10 +7,22 @@ import databricks.sql as sql  # Databricks SQL connection
 
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
-    server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
-    http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
-    token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
-    return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
+    logging.info("Establishing Databricks SQL connection...")
+    server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+    token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+
+    if not all([server_hostname, http_path, token]):
+        raise ValueError("Missing required Databricks connection environment variables")
+
+    connection = sql.connect(
+        server_hostname=server_hostname,
+        http_path=http_path,
+        access_token=token
+    )
+    logging.info("Successfully connected to Databricks")
+    return connection
+
 
 # --------------------------- Azure Function Entry -------------------------------
 def main(req: func.HttpRequest) -> func.HttpResponse:
@@ -19,6 +31,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     try:
         req_body = req.get_json()
         batch_id = req_body.get("batch_id")
+        ingest_aud_table = os.environ.get("SYNEXYS_INGESTION_AUDIT_TABLE")
+        ingest_batch_table = os.environ.get("SYNEXYS_INGESTION_BATCH_TABLE")
 
         if not batch_id:
             return func.HttpResponse(
@@ -34,8 +48,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         cursor = conn.cursor()
 
         # Update skip_files and total_files in the batch table
-        update_batch_sql = """
-            UPDATE beliv_prd.synexis.File_Ingestion_Batch
+        update_batch_sql = f"""
+            UPDATE {ingest_batch_table}
             SET 
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 skip_files = CASE WHEN skip_files = -1 THEN 1 ELSE skip_files + 1 END,
