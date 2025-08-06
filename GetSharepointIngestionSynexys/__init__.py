@@ -99,8 +99,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         conn = get_db_connection()
         cursor = conn.cursor()
 
-        insert_sql = """
-            INSERT INTO ingest_aud_table (
+        insert_sql = f"""
+            INSERT INTO {ingest_aud_table} (
                 config_id, file_name, file_path, source_type, ingestion_date,
                 status, ingestion_start, error_message, last_updated_at,
                 records_ingested, triggered_by, comments, batch_id
@@ -147,8 +147,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # ------------------ Update Execution Table with Success ------------------
         ingestion_end = datetime.datetime.utcnow()
         status = "success"
-        update_sql = """
-            UPDATE ingest_aud_table
+        update_sql = f"""
+            UPDATE {ingest_aud_table}
             SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
             WHERE execution_id = ?
         """
@@ -158,8 +158,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         conn.commit()
 
         # ------------------ Update Batch Table with Success ------------------
-        update_batch_sql = """
-            UPDATE ingest_batch_table
+        update_batch_sql = f"""
+            UPDATE {ingest_batch_table}
             SET 
                 total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 successful_files = CASE WHEN successful_files = -1 THEN 1 ELSE successful_files + 1 END,
@@ -193,8 +193,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # Update Execution Table with Failure
         if cursor and execution_id:
             try:
-                update_sql = """
-                    UPDATE ingest_aud_table
+                update_sql = f"""
+                    UPDATE {ingest_aud_table}
                     SET status = ?, ingestion_end = ?, error_message = ?, last_updated_at = ?
                     WHERE execution_id = ?
                 """
@@ -208,8 +208,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # Update Batch Table with Failure
         if cursor and batch_id:
             try:
-                update_batch_sql = """
-                    UPDATE ingest_batch_table
+                update_batch_sql = f"""
+                    UPDATE {ingest_batch_table}
                     SET 
                         total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                         failed_files = CASE WHEN failed_files = -1 THEN 1 ELSE failed_files + 1 END,

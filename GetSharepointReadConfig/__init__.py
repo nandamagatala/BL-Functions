@@ -54,8 +54,8 @@ def insert_batch_record(cursor, ingest_batch_table):
     logging.info("Inserting new batch record...")
     now = datetime.datetime.utcnow()
     batch_id = f"BATCH-{now.strftime('%Y%m%d_%H%M%S')}"
-    insert_sql = '''
-        INSERT INTO ingest_batch_table (
+    insert_sql = f'''
+        INSERT INTO {ingest_batch_table} (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
             total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_files
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -90,7 +90,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # Fetch active configs
         logging.info("Fetching active ingestion configs from database...")
-        cursor.execute("SELECT * FROM ingest_config_table WHERE active_flag = true")
+        cursor.execute(f"SELECT * FROM {ingest_config_table} WHERE active_flag = true")
         cols = [col[0] for col in cursor.description]
         rows = cursor.fetchall()
 
