@@ -8,6 +8,7 @@ from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 
+
 # ------------------------- DB and SharePoint Setup -------------------------
 def get_db_connection():
     logging.info("Establishing Databricks SQL connection...")
@@ -26,17 +27,19 @@ def get_db_connection():
     logging.info("Successfully connected to Databricks")
     return connection
 
+
 def connect_to_sharepoint(site_url, client_id, client_secret):
     logging.info("Authenticating to SharePoint...")
     if not all([site_url, client_id, client_secret]):
         raise ValueError("Missing SharePoint environment variables")
-    
+
     auth = AuthenticationContext(site_url)
     if not auth.acquire_token_for_app(client_id, client_secret):
         raise Exception("SharePoint authentication failed")
-    
+
     logging.info("Connected to SharePoint")
     return ClientContext(site_url, auth)
+
 
 def get_file_last_modified(ctx, file_url):
     logging.info(f"Fetching last modified time for file: {file_url}")
@@ -45,23 +48,25 @@ def get_file_last_modified(ctx, file_url):
     ctx.execute_query()
     return file.time_last_modified.replace(tzinfo=None)
 
+
 # ------------------------- Logic Implementation -------------------------
-def insert_batch_record(cursor):
+def insert_batch_record(cursor, ingest_batch_table):
     logging.info("Inserting new batch record...")
     now = datetime.datetime.utcnow()
     batch_id = f"BATCH-{now.strftime('%Y%m%d_%H%M%S')}"
     insert_sql = '''
-        INSERT INTO beliv_prd.synexis.file_ingestion_batch (
+        INSERT INTO ingest_batch_table (
             batch_id, batch_name, triggered_by, start_time, end_time, status,
             total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_files
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     '''
     cursor.execute(insert_sql, (
-        batch_id, "Daily_Refresh", "prateek@beliv", now, None, "pending",
+        batch_id, "Daily_Refresh", "Azure Function", now, None, "pending",
         -1, -1, -1, now, now, -1
     ))
     logging.info(f"Inserted batch record with batch_id: {batch_id}")
     return batch_id
+
 
 # ------------------------- Azure Function Entry Point -------------------------
 def main(req: func.HttpRequest) -> func.HttpResponse:
@@ -78,11 +83,14 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         sharepoint_url = os.environ.get("URL_SHAREPOINT_BELIV_DATA")
         client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
         client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+        ingest_config_table = os.environ.get("SYNEXYS_INGESTION_CONFIG_TABLE")
+        ingest_batch_table = os.environ.get("SYNEXYS_INGESTION_BATCH_TABLE")
+        triggered_by = os.environ.get("TRIGGERED_BY_EMAIL")
         ctx = connect_to_sharepoint(sharepoint_url, client_id, client_secret)
 
         # Fetch active configs
         logging.info("Fetching active ingestion configs from database...")
-        cursor.execute("SELECT * FROM beliv_prd.synexis.File_Ingestion_Config WHERE active_flag = true")
+        cursor.execute("SELECT * FROM ingest_config_table WHERE active_flag = true")
         cols = [col[0] for col in cursor.description]
         rows = cursor.fetchall()
 
@@ -101,7 +109,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             )
 
         # Insert batch record
-        batch_id = insert_batch_record(cursor)
+        batch_id = insert_batch_record(cursor, ingest_batch_table)
         conn.commit()
 
         # Format configs with batch_id
