@@ -11,9 +11,9 @@ from office365.sharepoint.files.file import File
 # ------------------------- DB and SharePoint Setup -------------------------
 def get_db_connection():
     logging.info("Establishing Databricks SQL connection...")
-    server_hostname = os.environ.get("DATABRICKS_SERVER_HOSTNAME")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
-    token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
+    server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+    token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 
     if not all([server_hostname, http_path, token]):
         raise ValueError("Missing required Databricks connection environment variables")
