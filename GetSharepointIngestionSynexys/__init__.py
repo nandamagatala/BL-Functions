@@ -12,12 +12,22 @@ import databricks.sql as sql  # Databricks SQL connection
 
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
-    server_hostname = os.environ.get("DATABRICKS_SERVER_HOSTNAME")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
-    token = os.environ.get("DATABRICK_SQL_WAREHOUSE_ACCESS_TOKEN")
-    if not server_hostname or not http_path or not token:
-        raise ValueError("Databricks connection environment variables missing")
-    return sql.connect(server_hostname=server_hostname, http_path=http_path, access_token=token)
+    logging.info("Establishing Databricks SQL connection...")
+    server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+    token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+
+    if not all([server_hostname, http_path, token]):
+        raise ValueError("Missing required Databricks connection environment variables")
+
+    connection = sql.connect(
+        server_hostname=server_hostname,
+        http_path=http_path,
+        access_token=token
+    )
+    logging.info("Successfully connected to Databricks")
+    return connection
+
 
 # --------------------------- Databricks DB Connection  ---------------------------
 
