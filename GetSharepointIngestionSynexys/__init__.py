@@ -132,8 +132,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("Connected to SharePoint")
 
         # ------------------ Fetch File from SharePoint ------------------
-        logging.info(f"Fetching file from SharePoint: {sharepoint_file_path}")
-        file_response = File.open_binary(ctx, sharepoint_file_path)
+        logging.info(f"Fetching file from SharePoint: {file_path}")
+        file_response = File.open_binary(ctx, file_path)
         file_content = file_response.content
         logging.info(f"Successfully fetched file: {file_name}")
 
