@@ -6,6 +6,8 @@ payload = {}
 
 response = requests.post(logic_app_url, json=payload)
 
+# check the status
+
 if response.status_code == 200:
     print("Logic App triggered successfully.")
 else:
