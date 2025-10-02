@@ -8,7 +8,6 @@ from enum import Enum
 import uuid
 import databricks.sql as sql
 import requests
-from dotenv import load_dotenv
 
 
 # Constants
