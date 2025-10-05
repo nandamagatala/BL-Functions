@@ -203,11 +203,11 @@ def record_workflow_execution_update(
         update_query = """
             UPDATE beliv_prd.synexis.workflow_execution_log 
             SET 
-                status = %s,
-                end_time = %s,
-                error_message = %s,
-                last_updated_at = %s
-            WHERE workflow_execution_id = %s
+                status = ?,
+                end_time = ?,
+                error_message = ?,
+                last_updated_at = ?
+            WHERE workflow_execution_id = ?
         """
         
         with get_db_connection() as conn:

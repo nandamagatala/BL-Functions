@@ -68,11 +68,11 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
         update_query = """
             UPDATE beliv_prd.synexis.batch_execution_log 
             SET 
-                successful_workflows = successful_workflows + %s,
-                failed_workflows = failed_workflows + %s,
-                skipped_workflows = skipped_workflows + %s,
-                last_updated_at = %s
-            WHERE batch_execution_id = %s
+                successful_workflows = successful_workflows + ?,
+                failed_workflows = failed_workflows + ?,
+                skipped_workflows = skipped_workflows + ?,
+                last_updated_at = ?
+            WHERE batch_execution_id = ?
         """
         
         with get_db_connection() as conn:
@@ -128,11 +128,11 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         update_query = """
             UPDATE beliv_prd.synexis.batch_execution_log 
             SET 
-                status = %s,
-                end_time = %s,
-                error_message = %s,
-                last_updated_at = %s
-            WHERE batch_execution_id = %s
+                status = ?,
+                end_time = ?,
+                error_message = ?,
+                last_updated_at = ?
+            WHERE batch_execution_id = ?
         """
         
         with get_db_connection() as conn:

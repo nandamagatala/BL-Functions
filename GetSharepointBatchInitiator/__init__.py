@@ -316,7 +316,7 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
             job_order,
             active_flag
         FROM beliv_prd.synexis.batch_config
-        WHERE batch_id = %s AND active_flag = true
+        WHERE batch_id = ? AND active_flag = true
     """
     
     field_names = [
@@ -500,10 +500,10 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
             end_time,
             TIMESTAMPDIFF(HOUR, end_time, NOW()) as hours_since_completion
         FROM beliv_prd.synexis.workflow_execution_log 
-        WHERE workflow_name = %s 
-          AND status = %s 
+        WHERE workflow_name = ? 
+          AND status = ? 
           AND end_time IS NOT NULL
-          AND TIMESTAMPDIFF(HOUR, end_time, NOW()) <= %s
+          AND TIMESTAMPDIFF(HOUR, end_time, NOW()) <= ?
         ORDER BY end_time DESC 
         LIMIT 1
     """
@@ -601,7 +601,7 @@ def record_workflow_execution(
     check_query = """
         SELECT workflow_execution_id 
         FROM beliv_prd.synexis.workflow_execution_log 
-        WHERE workflow_execution_id = %s
+        WHERE workflow_execution_id = ?
     """
     
     try:
@@ -616,13 +616,13 @@ def record_workflow_execution(
                     update_query = """
                         UPDATE beliv_prd.synexis.workflow_execution_log 
                         SET 
-                            status = %s,
-                            end_time = %s,
-                            error_message = %s,
-                            is_skipped_due_to_staleness = %s,
-                            dependency_check_summary = %s,
-                            last_updated_at = %s
-                        WHERE workflow_execution_id = %s
+                            status = ?,
+                            end_time = ?,
+                            error_message = ?,
+                            is_skipped_due_to_staleness = ?,
+                            dependency_check_summary = ?,
+                            last_updated_at = ?
+                        WHERE workflow_execution_id = ?
                     """
                     
                     cursor.execute(update_query, (
@@ -650,7 +650,7 @@ def record_workflow_execution(
                             is_skipped_due_to_staleness,
                             error_message,
                             last_updated_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """
                     
                     cursor.execute(insert_query, (
@@ -705,28 +705,28 @@ def update_batch_execution_log(
             update_query = """
                 UPDATE beliv_prd.synexis.batch_execution_log 
                 SET 
-                    status = COALESCE(%s, status),
-                    end_time = COALESCE(%s, end_time),
-                    successful_workflows = successful_workflows + %s,
-                    failed_workflows = failed_workflows + %s,
-                    skipped_workflows = skipped_workflows + %s,
-                    error_message = COALESCE(%s, error_message),
-                    last_updated_at = %s
-                WHERE batch_execution_id = %s
+                    status = COALESCE(?, status),
+                    end_time = COALESCE(?, end_time),
+                    successful_workflows = successful_workflows + ?,
+                    failed_workflows = failed_workflows + ?,
+                    skipped_workflows = skipped_workflows + ?,
+                    error_message = COALESCE(?, error_message),
+                    last_updated_at = ?
+                WHERE batch_execution_id = ?
             """
         else:
             # Set absolute values
             update_query = """
                 UPDATE beliv_prd.synexis.batch_execution_log 
                 SET 
-                    status = COALESCE(%s, status),
-                    end_time = COALESCE(%s, end_time),
-                    successful_workflows = %s,
-                    failed_workflows = %s,
-                    skipped_workflows = %s,
-                    error_message = COALESCE(%s, error_message),
-                    last_updated_at = %s
-                WHERE batch_execution_id = %s
+                    status = COALESCE(?, status),
+                    end_time = COALESCE(?, end_time),
+                    successful_workflows = ?,
+                    failed_workflows = ?,
+                    skipped_workflows = ?,
+                    error_message = COALESCE(?, error_message),
+                    last_updated_at = ?
+                WHERE batch_execution_id = ?
             """
         
         with get_db_connection() as conn:
@@ -848,8 +848,8 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
     query = f"""
         SELECT task_name, final_params_map
         FROM beliv_prd.synexis.v_resolved_params
-        WHERE workflow_name = %s AND env = %s
-        {"AND task_name = %s" if task_name else ""}
+        WHERE workflow_name = ? AND env = ?
+        {"AND task_name = ?" if task_name else ""}
     """
 
     # logging.info query + params before execution
@@ -926,7 +926,7 @@ def start_batch(batch_config: dict, workflows: list):
             (batch_execution_id, batch_name, start_time, status,
              total_workflows, successful_workflows, failed_workflows,
              skipped_workflows, last_updated_at)
-            VALUES (%s, %s, current_timestamp(), 'Running', %s, 0, 0, 0, current_timestamp())
+            VALUES (?, ?, current_timestamp(), 'Running', ?, 0, 0, 0, current_timestamp())
         """, (batch_execution_id, batch_name, total_jobs))
         conn.commit()
         logging.info(f"Inserted batch record with batch_id={batch_execution_id}")
