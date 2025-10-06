@@ -856,14 +856,14 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
     params = (workflow_name, env, task_name) if task_name else (workflow_name, env)
     logging.info("Executing query:")
     logging.info(query.strip())
-    logging.info("With parameters:", params)
+    logging.info(f"With parameters: {params}")
 
     try:
         with get_db_connection() as conn, conn.cursor() as cursor:
             cursor.execute(query, params)
             rows = cursor.fetchall()
 
-            logging.info("Query result:", rows)
+            logging.info(f"Query result: {rows}")
 
             if not rows:
                 logging.warning(f"No parameters found for workflow {workflow_name} in environment {env}")
