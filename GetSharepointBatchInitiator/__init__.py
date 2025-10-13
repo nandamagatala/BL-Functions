@@ -205,10 +205,294 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+def get_batch_config_from_db(batch_id: str) -> Optional[dict]:
+    """
+    FIXED: Get batch configuration from database with proper array handling
+    Fixed the array evaluation issue when checking job_order
+    """
+    config_start_time = time.time()
+    
+    try:
+        logging.info(f"📋 RETRIEVING BATCH CONFIGURATION FROM DATABASE")
+        logging.info(f"   🆔 Batch ID: {batch_id}")
+        
+        query = """
+            SELECT 
+                batch_id,
+                batch_name,
+                frequency,
+                description,
+                max_parallel_jobs,
+                max_retry_count,
+                retry_interval_minutes,
+                job_order,
+                active_flag
+            FROM beliv_prd.synexis.batch_config 
+            WHERE batch_id = ? AND active_flag = true
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (batch_id,))
+                query_time = time.time() - query_start_time
+                row = cursor.fetchone()
+                
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                
+                if row:
+                    batch_id_db, batch_name, frequency, description, max_parallel_jobs, max_retry_count, retry_interval_minutes, job_order, active_flag = row
+                    
+                    # FIXED: Proper array handling for job_order
+                    logging.info("🔧 PROCESSING JOB ORDER ARRAY:")
+                    logging.info(f"   📊 Job order type: {type(job_order)}")
+                    
+                    # Safe array length check
+                    job_order_count = 0
+                    if job_order is not None:
+                        try:
+                            if hasattr(job_order, '__len__'):
+                                job_order_count = len(job_order)
+                                logging.info(f"   📊 Job order layers: {job_order_count}")
+                            else:
+                                logging.info(f"   📊 Job order: Not iterable - {job_order}")
+                        except Exception as array_err:
+                            logging.warning(f"   ⚠️  Could not determine job_order length: {str(array_err)}")
+                            logging.info(f"   📊 Job order value: {job_order}")
+                    else:
+                        logging.info(f"   📊 Job order: None")
+                    
+                    config = {
+                        "batch_id": batch_id_db,
+                        "batch_name": batch_name,
+                        "frequency": frequency,
+                        "description": description,
+                        "max_parallel_jobs": max_parallel_jobs,
+                        "max_retry_count": max_retry_count,
+                        "retry_interval_minutes": retry_interval_minutes,
+                        "job_order": job_order if job_order is not None else [],
+                        "active_flag": active_flag
+                    }
+                    
+                    config_time = time.time() - config_start_time
+                    logging.info(f"✅ Batch configuration retrieved from database in {config_time:.3f}s")
+                    logging.info(f"   🏷️  Config found for: {batch_name}")
+                    logging.info(f"   📊 Configuration processed successfully")
+                    
+                    return config
+                else:
+                    config_time = time.time() - config_start_time
+                    logging.warning(f"⚠️  No active configuration found for batch_id: {batch_id}")
+                    logging.info(f"   📊 Search completed in {config_time:.3f}s")
+                    return None
+                    
+    except Exception as e:
+        config_time = time.time() - config_start_time
+        logging.error(f"❌ Error retrieving batch configuration from database: {str(e)}")
+        logging.error(f"   📊 Failed after {config_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return None
+
+def create_batch_execution_log(batch_execution_id: str, batch_config: dict) -> None:
+    """
+    FIXED: Create batch execution log using exact database schema
+    Based on batch_execution_log schema provided
+    """
+    log_start_time = time.time()
+    
+    try:
+        logging.info("📝 CREATING BATCH EXECUTION LOG")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   📋 Batch Config: {batch_config.get('batch_name')}")
+        
+        # FIXED: Using exact schema columns from batch_execution_log
+        logging.info("🔧 SCHEMA VALIDATION:")
+        logging.info("   📊 Available columns: batch_execution_id, batch_name, start_time, end_time, status, total_workflows, successful_workflows, failed_workflows, skipped_workflows, error_message, last_updated_at")
+        
+        insert_query = """
+            INSERT INTO beliv_prd.synexis.batch_execution_log (
+                batch_execution_id,
+                batch_name,
+                start_time,
+                status,
+                total_workflows,
+                successful_workflows,
+                failed_workflows,
+                skipped_workflows,
+                last_updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        
+        # Extract batch name from config
+        batch_name = batch_config.get('batch_name', f"Batch for {batch_config.get('batch_id', 'Unknown')}")
+        current_time = datetime.now()
+        
+        # FIXED: Safe count of total workflows from job_order
+        total_workflows = 0
+        job_order = batch_config.get('job_order', [])
+        
+        logging.info("🔢 COUNTING WORKFLOWS:")
+        logging.info(f"   📊 Job order type: {type(job_order)}")
+        
+        if job_order is not None:
+            try:
+                # Safe iteration over job_order
+                for i, layer in enumerate(job_order):
+                    if isinstance(layer, dict):
+                        jobs = layer.get('jobs', [])
+                        if jobs is not None and hasattr(jobs, '__len__'):
+                            layer_job_count = len(jobs)
+                            total_workflows += layer_job_count
+                            logging.info(f"   🏷️  Layer {i+1}: {layer.get('layer', 'Unknown')} - {layer_job_count} jobs")
+                        else:
+                            logging.warning(f"   ⚠️  Layer {i+1}: Jobs is not iterable - {jobs}")
+                    else:
+                        logging.warning(f"   ⚠️  Layer {i+1}: Not a dictionary - {layer}")
+            except Exception as count_err:
+                logging.error(f"   ❌ Error counting workflows: {str(count_err)}")
+                logging.info(f"   📊 Using default total_workflows = 0")
+                total_workflows = 0
+        
+        logging.info(f"📋 INSERT PARAMETERS:")
+        logging.info(f"   🆔 batch_execution_id: {batch_execution_id}")
+        logging.info(f"   🏷️  batch_name: {batch_name}")
+        logging.info(f"   ⏰ start_time: {current_time}")
+        logging.info(f"   📊 status: Running")
+        logging.info(f"   🔢 total_workflows: {total_workflows}")
+        logging.info(f"   ✅ successful_workflows: 0")
+        logging.info(f"   ❌ failed_workflows: 0")
+        logging.info(f"   ⏸️  skipped_workflows: 0")
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                insert_start_time = time.time()
+                cursor.execute(insert_query, (
+                    batch_execution_id,
+                    batch_name,
+                    current_time,
+                    'Running',
+                    total_workflows,
+                    0,  # successful_workflows - initial value
+                    0,  # failed_workflows - initial value
+                    0,  # skipped_workflows - initial value
+                    current_time  # last_updated_at
+                ))
+                insert_time = time.time() - insert_start_time
+                rows_affected = cursor.rowcount
+                
+                commit_start_time = time.time()
+                conn.commit()
+                commit_time = time.time() - commit_start_time
+                
+                log_time = time.time() - log_start_time
+                
+                logging.info(f"✅ Batch execution log created successfully")
+                logging.info(f"   ⚡ Insert time: {insert_time:.3f}s")
+                logging.info(f"   ⚡ Commit time: {commit_time:.3f}s")
+                logging.info(f"   ⚡ Total time: {log_time:.3f}s")
+                logging.info(f"   📊 Rows affected: {rows_affected}")
+                
+                if rows_affected == 0:
+                    logging.warning("⚠️  No rows were inserted - this may indicate a constraint violation")
+                
+    except Exception as e:
+        log_time = time.time() - log_start_time
+        logging.error(f"❌ Failed to create batch execution log: {str(e)}")
+        logging.error(f"   📊 Failed after {log_time:.3f}s")
+        logging.error(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.error(f"   🏷️  Batch Name: {batch_config.get('batch_name', 'Unknown')}")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        raise DatabaseError(f"Failed to create batch execution log: {str(e)}")
+
+def process_job_order_into_layers(job_order: list) -> list:
+    """FIXED: Process job order into layers with safe array handling"""
+    process_start_time = time.time()
+    
+    try:
+        logging.info("🏗️  PROCESSING JOB ORDER INTO LAYERS")
+        
+        # FIXED: Safe handling of job_order
+        if job_order is None:
+            logging.warning("⚠️  Job order is None - returning empty layers")
+            return []
+        
+        if not hasattr(job_order, '__iter__'):
+            logging.warning(f"⚠️  Job order is not iterable: {type(job_order)} - returning empty layers")
+            return []
+        
+        try:
+            job_order_length = len(job_order)
+            logging.info(f"   📊 Input job order layers: {job_order_length}")
+        except:
+            logging.warning("⚠️  Could not determine job_order length - proceeding with iteration")
+        
+        layers = []
+        layer_count = 0
+        
+        for layer_config in job_order:
+            layer_count += 1
+            
+            if not isinstance(layer_config, dict):
+                logging.warning(f"   ⚠️  Layer {layer_count}: Not a dictionary - skipping: {layer_config}")
+                continue
+            
+            layer_name = layer_config.get('layer', f'Layer_{layer_count}')
+            jobs = layer_config.get('jobs', [])
+            
+            # Safe handling of jobs array
+            if jobs is None:
+                jobs = []
+                job_count = 0
+            elif hasattr(jobs, '__len__'):
+                job_count = len(jobs)
+            else:
+                logging.warning(f"   ⚠️  Jobs for layer '{layer_name}' is not iterable - treating as empty")
+                jobs = []
+                job_count = 0
+            
+            logging.info(f"   🏷️  Processing Layer {layer_count}: {layer_name} with {job_count} jobs")
+            
+            workflows = []
+            job_index = 0
+            
+            for job in jobs:
+                job_index += 1
+                
+                if not isinstance(job, dict):
+                    logging.warning(f"      ⚠️  Job {job_index}: Not a dictionary - skipping: {job}")
+                    continue
+                
+                workflow = {
+                    'job_id': job.get('job_id'),
+                    'workflow_name': job.get('workflow_name')
+                }
+                workflows.append(workflow)
+                logging.info(f"      📝 Job {job_index}: {workflow['workflow_name']} (ID: {workflow['job_id']})")
+            
+            layer = {
+                'layer': layer_name,
+                'workflows': workflows
+            }
+            layers.append(layer)
+        
+        process_time = time.time() - process_start_time
+        logging.info(f"✅ Job order processing completed in {process_time:.3f}s")
+        logging.info(f"   📊 Generated {len(layers)} layers")
+        
+        return layers
+        
+    except Exception as e:
+        process_time = time.time() - process_start_time
+        logging.error(f"❌ Error processing job order: {str(e)}")
+        logging.error(f"   📊 Failed after {process_time:.3f}s")
+        logging.error(f"   📊 Job order type: {type(job_order)}")
+        logging.error(f"   📊 Job order value: {job_order}")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return []
+
+# ... [Rest of the functions remain the same as in the previous version]
 def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
-    """
-    Trigger a single workflow with proper database schema handling
-    """
+    """Trigger a single workflow with proper database schema handling"""
     operation_start_time = time.time()
     
     try:
@@ -373,9 +657,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
         )
 
 def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_config: dict) -> dict:
-    """
-    Enhanced single workflow triggering with proper database schema handling
-    """
+    """Enhanced single workflow triggering with proper database schema handling"""
     workflow_name = workflow['workflow_name']
     trigger_start_time = time.time()
     
@@ -429,7 +711,7 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
                 "processing_time": processing_time
             }
 
-        # FIXED: Get parameters from database using proper schema
+        # Get parameters from database using proper schema
         logging.info("📊 PARAMETER RETRIEVAL FROM DATABASE")
         params_start_time = time.time()
         
@@ -593,10 +875,7 @@ def record_workflow_execution(
     is_skipped_due_to_staleness: Optional[bool] = None,
     dependency_check_summary: Optional[str] = None
 ) -> None:
-    """
-    FIXED: Record workflow execution using exact database schema
-    Based on workflow_execution_log schema provided
-    """
+    """Record workflow execution using exact database schema"""
     
     db_operation_start_time = time.time()
     
@@ -630,7 +909,7 @@ def record_workflow_execution(
                 logging.info(f"   📊 Record exists: {existing_record is not None}")
                 
                 if existing_record:
-                    # FIXED: Update existing record using exact schema columns
+                    # Update existing record using exact schema columns
                     logging.info("📝 UPDATING EXISTING RECORD")
                     update_query = """
                         UPDATE beliv_prd.synexis.workflow_execution_log 
@@ -661,7 +940,7 @@ def record_workflow_execution(
                     logging.info(f"   📊 Rows affected: {rows_affected}")
                     
                 else:
-                    # FIXED: Insert new record using exact schema columns
+                    # Insert new record using exact schema columns
                     logging.info("📝 INSERTING NEW RECORD")
                     insert_query = """
                         INSERT INTO beliv_prd.synexis.workflow_execution_log (
@@ -725,172 +1004,8 @@ def record_workflow_execution(
         
         raise DatabaseError(f"Failed to record workflow execution: {str(e)}")
 
-def get_batch_config_from_db(batch_id: str) -> Optional[dict]:
-    """
-    FIXED: Get batch configuration from database using proper schema
-    Query the batch_config table using the provided schema
-    """
-    config_start_time = time.time()
-    
-    try:
-        logging.info(f"📋 RETRIEVING BATCH CONFIGURATION FROM DATABASE")
-        logging.info(f"   🆔 Batch ID: {batch_id}")
-        
-        query = """
-            SELECT 
-                batch_id,
-                batch_name,
-                frequency,
-                description,
-                max_parallel_jobs,
-                max_retry_count,
-                retry_interval_minutes,
-                job_order,
-                active_flag
-            FROM beliv_prd.synexis.batch_config 
-            WHERE batch_id = ? AND active_flag = true
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                query_start_time = time.time()
-                cursor.execute(query, (batch_id,))
-                query_time = time.time() - query_start_time
-                row = cursor.fetchone()
-                
-                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-                
-                if row:
-                    batch_id_db, batch_name, frequency, description, max_parallel_jobs, max_retry_count, retry_interval_minutes, job_order, active_flag = row
-                    
-                    config = {
-                        "batch_id": batch_id_db,
-                        "batch_name": batch_name,
-                        "frequency": frequency,
-                        "description": description,
-                        "max_parallel_jobs": max_parallel_jobs,
-                        "max_retry_count": max_retry_count,
-                        "retry_interval_minutes": retry_interval_minutes,
-                        "job_order": job_order,  # This is already an array from the schema
-                        "active_flag": active_flag
-                    }
-                    
-                    config_time = time.time() - config_start_time
-                    logging.info(f"✅ Batch configuration retrieved from database in {config_time:.3f}s")
-                    logging.info(f"   🏷️  Config found for: {batch_name}")
-                    logging.info(f"   📊 Job order layers: {len(job_order) if job_order else 0}")
-                    
-                    return config
-                else:
-                    config_time = time.time() - config_start_time
-                    logging.warning(f"⚠️  No active configuration found for batch_id: {batch_id}")
-                    logging.info(f"   📊 Search completed in {config_time:.3f}s")
-                    return None
-                    
-    except Exception as e:
-        config_time = time.time() - config_start_time
-        logging.error(f"❌ Error retrieving batch configuration from database: {str(e)}")
-        logging.error(f"   📊 Failed after {config_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return None
-
-def create_batch_execution_log(batch_execution_id: str, batch_config: dict) -> None:
-    """
-    FIXED: Create batch execution log using exact database schema
-    Based on batch_execution_log schema provided
-    """
-    log_start_time = time.time()
-    
-    try:
-        logging.info("📝 CREATING BATCH EXECUTION LOG")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        logging.info(f"   📋 Batch Config: {batch_config.get('batch_name')}")
-        
-        # FIXED: Using exact schema columns from batch_execution_log
-        logging.info("🔧 SCHEMA VALIDATION:")
-        logging.info("   📊 Available columns: batch_execution_id, batch_name, start_time, end_time, status, total_workflows, successful_workflows, failed_workflows, skipped_workflows, error_message, last_updated_at")
-        
-        insert_query = """
-            INSERT INTO beliv_prd.synexis.batch_execution_log (
-                batch_execution_id,
-                batch_name,
-                start_time,
-                status,
-                total_workflows,
-                successful_workflows,
-                failed_workflows,
-                skipped_workflows,
-                last_updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
-        
-        # Extract batch name from config
-        batch_name = batch_config.get('batch_name', f"Batch for {batch_config.get('batch_id', 'Unknown')}")
-        current_time = datetime.now()
-        
-        # Count total workflows from job_order
-        total_workflows = 0
-        job_order = batch_config.get('job_order', [])
-        for layer in job_order:
-            jobs = layer.get('jobs', [])
-            total_workflows += len(jobs)
-        
-        logging.info(f"📋 INSERT PARAMETERS:")
-        logging.info(f"   🆔 batch_execution_id: {batch_execution_id}")
-        logging.info(f"   🏷️  batch_name: {batch_name}")
-        logging.info(f"   ⏰ start_time: {current_time}")
-        logging.info(f"   📊 status: Running")
-        logging.info(f"   🔢 total_workflows: {total_workflows}")
-        logging.info(f"   ✅ successful_workflows: 0")
-        logging.info(f"   ❌ failed_workflows: 0")
-        logging.info(f"   ⏸️  skipped_workflows: 0")
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                insert_start_time = time.time()
-                cursor.execute(insert_query, (
-                    batch_execution_id,
-                    batch_name,
-                    current_time,
-                    'Running',
-                    total_workflows,
-                    0,  # successful_workflows - initial value
-                    0,  # failed_workflows - initial value
-                    0,  # skipped_workflows - initial value
-                    current_time  # last_updated_at
-                ))
-                insert_time = time.time() - insert_start_time
-                rows_affected = cursor.rowcount
-                
-                commit_start_time = time.time()
-                conn.commit()
-                commit_time = time.time() - commit_start_time
-                
-                log_time = time.time() - log_start_time
-                
-                logging.info(f"✅ Batch execution log created successfully")
-                logging.info(f"   ⚡ Insert time: {insert_time:.3f}s")
-                logging.info(f"   ⚡ Commit time: {commit_time:.3f}s")
-                logging.info(f"   ⚡ Total time: {log_time:.3f}s")
-                logging.info(f"   📊 Rows affected: {rows_affected}")
-                
-                if rows_affected == 0:
-                    logging.warning("⚠️  No rows were inserted - this may indicate a constraint violation")
-                
-    except Exception as e:
-        log_time = time.time() - log_start_time
-        logging.error(f"❌ Failed to create batch execution log: {str(e)}")
-        logging.error(f"   📊 Failed after {log_time:.3f}s")
-        logging.error(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        logging.error(f"   🏷️  Batch Name: {batch_config.get('batch_name', 'Unknown')}")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        raise DatabaseError(f"Failed to create batch execution log: {str(e)}")
-
 def get_params_from_db(workflow_name: str, environment: str) -> Optional[dict]:
-    """
-    FIXED: Get parameters from database using v_resolved_params view schema
-    Query the v_resolved_params view using the provided schema
-    """
+    """Get parameters from database using v_resolved_params view schema"""
     params_start_time = time.time()
     
     try:
@@ -954,10 +1069,7 @@ def get_params_from_db(workflow_name: str, environment: str) -> Optional[dict]:
         return None
 
 def check_workflow_staleness(workflow_name: str, frequency: str) -> tuple[bool, str]:
-    """
-    FIXED: Check workflow staleness using workflow_config table schema
-    Query the workflow_config table to check last_successful_run
-    """
+    """Check workflow staleness using workflow_config table schema"""
     staleness_start_time = time.time()
     
     try:
@@ -1037,49 +1149,6 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> tuple[bool, 
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         # Default to not skip on error
         return False, None
-
-def process_job_order_into_layers(job_order: list) -> list:
-    """Process job order into layers with enhanced logging"""
-    process_start_time = time.time()
-    
-    try:
-        logging.info("🏗️  PROCESSING JOB ORDER INTO LAYERS")
-        logging.info(f"   📊 Input job order layers: {len(job_order)}")
-        
-        layers = []
-        for i, layer_config in enumerate(job_order, 1):
-            layer_name = layer_config.get('layer', f'Layer_{i}')
-            jobs = layer_config.get('jobs', [])
-            
-            logging.info(f"   🏷️  Processing Layer {i}: {layer_name} with {len(jobs)} jobs")
-            
-            workflows = []
-            for j, job in enumerate(jobs, 1):
-                workflow = {
-                    'job_id': job.get('job_id'),
-                    'workflow_name': job.get('workflow_name')
-                }
-                workflows.append(workflow)
-                logging.info(f"      📝 Job {j}: {workflow['workflow_name']} (ID: {workflow['job_id']})")
-            
-            layer = {
-                'layer': layer_name,
-                'workflows': workflows
-            }
-            layers.append(layer)
-        
-        process_time = time.time() - process_start_time
-        logging.info(f"✅ Job order processing completed in {process_time:.3f}s")
-        logging.info(f"   📊 Generated {len(layers)} layers")
-        
-        return layers
-        
-    except Exception as e:
-        process_time = time.time() - process_start_time
-        logging.error(f"❌ Error processing job order: {str(e)}")
-        logging.error(f"   📊 Failed after {process_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return []
 
 def validate_workflow_parameters(workflow_name: str, params_map: dict) -> Optional[dict]:
     """Validate workflow parameters with enhanced logging"""
