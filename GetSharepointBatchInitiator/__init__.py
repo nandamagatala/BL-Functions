@@ -739,10 +739,10 @@ def validate_batch_config(config: Dict) -> Tuple[bool, Optional[str]]:
     
     return True, None
 
-# FIXED: Python 3.8 compatible type annotation
 def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, Optional[str]]:
     """
-    Check if workflow should be skipped due to recent successful execution.
+    FIXED: Check if workflow should be skipped due to recent successful execution.
+    Uses database-level time calculations to avoid timezone issues.
     
     Returns:
         Tuple[bool, str]: (should_skip, reason)
@@ -765,14 +765,17 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
             logging.warning(f"Unknown frequency '{frequency}', proceeding with execution")
             return False, None
         
+        # FIXED: Use database-level time calculation to avoid timezone issues
         query = """
             SELECT 
                 workflow_execution_id,
-                end_time
+                end_time,
+                TIMESTAMPDIFF(HOUR, end_time, NOW()) as hours_since_completion
             FROM beliv_prd.synexis.workflow_execution_log 
             WHERE workflow_name = ? 
               AND status = ? 
               AND end_time IS NOT NULL
+              AND TIMESTAMPDIFF(HOUR, end_time, NOW()) <= ?
             ORDER BY end_time DESC 
             LIMIT 1
         """
@@ -780,29 +783,27 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 query_start_time = time.time()
-                cursor.execute(query, (workflow_name, WorkflowStatus.SUCCESS.value))
+                cursor.execute(query, (workflow_name, 'Success', hours_threshold))
                 query_time = time.time() - query_start_time
                 result = cursor.fetchone()
                 
                 logging.info(f"⚡ Database query completed in {query_time:.3f}s")
                 
                 if result:
-                    execution_id, end_time = result
+                    execution_id, end_time, hours_since = result
                     
-                    # Calculate hours since last run
-                    current_time = datetime.now()
-                    time_diff = current_time - end_time
-                    hours_since = time_diff.total_seconds() / 3600
-                    
-                    logging.info(f"   ⏰ Hours since last run: {hours_since:.2f}")
+                    logging.info(f"   ⏰ Hours since last run: {hours_since}")
                     logging.info(f"   🎯 Threshold hours: {hours_threshold}")
+                    logging.info(f"   📅 Last completion: {end_time}")
                     
-                    if hours_since < hours_threshold:
-                        reason = f"Workflow was successfully executed {hours_since:.2f} hours ago (execution_id: {execution_id}) within {frequency.lower()} frequency threshold of {hours_threshold} hours"
-                        staleness_time = time.time() - staleness_start_time
-                        logging.info(f"⏸️  Skipping workflow {workflow_name}: {reason}")
-                        logging.info(f"⚡ Staleness check completed in {staleness_time:.3f}s")
-                        return True, reason
+                    # REMOVED: Problematic Python datetime subtraction
+                    # The database already calculated hours_since for us
+                    
+                    reason = f"Workflow was successfully executed {hours_since} hours ago (execution_id: {execution_id}) within {frequency.lower()} frequency threshold of {hours_threshold} hours"
+                    staleness_time = time.time() - staleness_start_time
+                    logging.info(f"⏸️  Skipping workflow {workflow_name}: {reason}")
+                    logging.info(f"⚡ Staleness check completed in {staleness_time:.3f}s")
+                    return True, reason
                         
                 staleness_time = time.time() - staleness_start_time
                 logging.info(f"✅ Staleness check passed - proceeding with execution")
