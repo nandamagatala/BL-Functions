@@ -204,8 +204,7 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
             "update_summary": {
                 "total_workflows": len(workflow_statuses),
                 "successful_updates": successful_updates,
-                "failed_updates": failed_updates,
-                "update_rate": successful_updates / len(workflow_statuses) if workflow_statuses else 0
+                "failed_updates": failed_updates
             },
             "update_timestamp": datetime.now().isoformat(),
             "processing_time_seconds": operation_time
@@ -340,13 +339,11 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         total_workflows = batch_stats.get('total_workflows', 0)
         successful_workflows = batch_stats.get('successful_workflows', 0)
         failed_workflows = batch_stats.get('failed_workflows', 0)
-        success_rate = batch_stats.get('success_rate', 0)
         
         logging.info(f"📊 FINAL BATCH SUMMARY:")
         logging.info(f"   📈 Total Workflows: {total_workflows}")
         logging.info(f"   ✅ Successful: {successful_workflows}")
         logging.info(f"   ❌ Failed: {failed_workflows}")
-        logging.info(f"   📊 Success Rate: {success_rate:.2%}")
         logging.info(f"   ⚡ Processing time: {operation_time:.3f}s")
 
         return func.HttpResponse(
@@ -694,8 +691,6 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
                         'failed_workflows': failed or 0,
                         'skipped_workflows': skipped or 0,
                         'still_running_workflows': running or 0,
-                        'success_rate': (successful or 0) / (total or 1),
-                        'completion_rate': ((successful or 0) + (skipped or 0) + (failed or 0)) / (total or 1),
                         'batch_start_time': start_time.isoformat() if start_time else None,
                         'batch_end_time': end_time.isoformat() if end_time else None,
                         'duration_minutes': round(duration_minutes, 2) if duration_minutes else None
@@ -714,8 +709,6 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
                         'failed_workflows': 0,
                         'skipped_workflows': 0,
                         'still_running_workflows': 0,
-                        'success_rate': 0,
-                        'completion_rate': 0,
                         'batch_start_time': None,
                         'batch_end_time': None,
                         'duration_minutes': None
@@ -733,9 +726,7 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
             'successful_workflows': 0,
             'failed_workflows': 0,
             'skipped_workflows': 0,
-            'still_running_workflows': 0,
-            'success_rate': 0,
-            'completion_rate': 0
+            'still_running_workflows': 0
         }
 
 def finalize_batch_execution_log(
@@ -772,7 +763,6 @@ def finalize_batch_execution_log(
                 failed_workflows = ?,
                 skipped_workflows = ?,
                 total_workflows = ?,
-                success_rate = ?
             WHERE batch_execution_id = ?
         """
         
@@ -794,7 +784,6 @@ def finalize_batch_execution_log(
                     stats.get('failed_workflows', 0),
                     stats.get('skipped_workflows', 0),
                     stats.get('total_workflows', 0),
-                    stats.get('success_rate', 0),
                     batch_execution_id
                 ))
                 update_time = time.time() - update_start_time
