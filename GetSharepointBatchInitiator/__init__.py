@@ -29,72 +29,109 @@ class WorkflowStatus(Enum):
     TERMINATED = 'Terminated'
     SKIPPED = 'Skipped'
 
+
+
 def main(req: func.HttpRequest) -> func.HttpResponse:
     """
-    Handles both batch initialization and individual workflow triggering
+    Enhanced main function with support for parallel execution
+    Handles: initialize_batch, trigger_workflows, trigger_single_workflow
     """
     try:
         req_body = req.get_json()
-        action = req_body.get('action')  # 'initialize_batch' or 'trigger_workflows'
+        action = req_body.get('action')
+        
+        logging.info(f"BatchInitiator received action: {action}")
         
         if action == 'initialize_batch':
             return initialize_batch(req_body)
         elif action == 'trigger_workflows':
             return trigger_workflows(req_body)
+        elif action == 'trigger_single_workflow':  # NEW: For Logic App parallel execution
+            return trigger_single_workflow_endpoint(req_body)
         else:
             return func.HttpResponse(
-                json.dumps({"error": "Invalid action. Use 'initialize_batch' or 'trigger_workflows'"}),
+                json.dumps({
+                    "error": "Invalid action",
+                    "valid_actions": ["initialize_batch", "trigger_workflows", "trigger_single_workflow"],
+                    "received_action": action
+                }),
                 status_code=400,
                 headers={"Content-Type": "application/json"}
             )
             
-    except Exception as e:
-        logging.error(f"Error in BatchInitiator: {str(e)}", exc_info=True)
+    except ValueError as ve:
+        logging.error(f"Request validation error: {str(ve)}")
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
-                "message": str(e)
+                "error_type": "validation_error",
+                "message": str(ve)
+            }),
+            status_code=400,
+            headers={"Content-Type": "application/json"}
+        )
+    except Exception as e:
+        logging.error(f"Unexpected error in BatchInitiator: {str(e)}", exc_info=True)
+        return func.HttpResponse(
+            json.dumps({
+                "status": "error",
+                "error_type": "internal_error",
+                "message": "An internal error occurred. Please check logs for details."
             }),
             status_code=500,
             headers={"Content-Type": "application/json"}
         )
 
 def initialize_batch(req_body: dict) -> func.HttpResponse:
-    """Initialize a new batch execution"""
+    """Enhanced batch initialization with better validation and response formatting"""
     try:
         batch_id = req_body.get('batch_id')
         if not batch_id:
             return func.HttpResponse(
-                json.dumps({"error": "batch_id is required"}),
+                json.dumps({
+                    "error": "batch_id is required",
+                    "error_type": "missing_parameter"
+                }),
                 status_code=400,
                 headers={"Content-Type": "application/json"}
             )
 
-        # Get batch configuration
+        logging.info(f"Initializing batch: {batch_id}")
+
+        # Get batch configuration with enhanced error handling
         batch_config = get_batch_config(batch_id)
         if not batch_config:
             return func.HttpResponse(
-                json.dumps({"error": f"Batch configuration not found for batch_id: {batch_id}"}),
+                json.dumps({
+                    "error": f"Batch configuration not found for batch_id: {batch_id}",
+                    "error_type": "batch_not_found",
+                    "batch_id": batch_id
+                }),
                 status_code=404,
                 headers={"Content-Type": "application/json"}
             )
 
-        # Validate batch configuration
+        # Enhanced validation with detailed error reporting
         is_valid, validation_error = validate_batch_config(batch_config)
         if not is_valid:
             return func.HttpResponse(
-                json.dumps({"error": f"Invalid batch configuration: {validation_error}"}),
+                json.dumps({
+                    "error": f"Invalid batch configuration: {validation_error}",
+                    "error_type": "configuration_validation_error",
+                    "batch_id": batch_id,
+                    "validation_details": validation_error
+                }),
                 status_code=400,
                 headers={"Content-Type": "application/json"}
             )
 
-        # Count total jobs
+        # Calculate metrics
         job_groups = batch_config.get('job_order', [])
         total_jobs = sum(len(group.get('jobs', [])) for group in job_groups)
+        total_layers = len(job_groups)
 
-        # Start batch execution
+        # Start batch execution with enhanced logging
         batch_execution_id = start_batch(batch_config, job_groups)
-
 
         # Update status to Running
         update_batch_execution_log(
@@ -102,21 +139,30 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
             status="Running"
         )
 
-        # Prepare response with batch details for Logic App
+        # Enhanced response with Logic App-friendly structure
         response_data = {
             "status": "initialized",
             "batch_execution_id": batch_execution_id,
             "batch_config": batch_config,
-            "total_jobs": total_jobs,
+            "execution_summary": {
+                "total_jobs": total_jobs,
+                "total_layers": total_layers,
+                "max_parallel_jobs": batch_config.get('max_parallel_jobs', 5),
+                "frequency": batch_config.get('frequency', 'DAILY')
+            },
             "layers": [
                 {
                     "layer": group.get('layer'),
+                    "layer_index": idx,
                     "workflow_count": len(group.get('jobs', [])),
                     "workflows": group.get('jobs', [])
                 }
-                for group in job_groups
-            ]
+                for idx, group in enumerate(job_groups)
+            ],
+            "next_action": "trigger_workflows_by_layer"
         }
+
+        logging.info(f"Successfully initialized batch {batch_id} with {total_jobs} jobs in {total_layers} layers")
 
         return func.HttpResponse(
             json.dumps(response_data),
@@ -124,42 +170,91 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+    except DatabaseError as db_err:
+        logging.error(f"Database error during batch initialization: {str(db_err)}")
+        return func.HttpResponse(
+            json.dumps({
+                "status": "error",
+                "error_type": "database_error",
+                "message": "Database operation failed during batch initialization"
+            }),
+            status_code=500,
+            headers={"Content-Type": "application/json"}
+        )
     except Exception as e:
         logging.error(f"Error initializing batch: {str(e)}", exc_info=True)
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
+                "error_type": "initialization_error",
                 "message": f"Failed to initialize batch: {str(e)}"
             }),
             status_code=500,
             headers={"Content-Type": "application/json"}
         )
 
+
+
 def trigger_workflows(req_body: dict) -> func.HttpResponse:
-    """Trigger workflows in a layer with staggered execution"""
+    """Enhanced workflow triggering with better error handling and monitoring support"""
     try:
-        batch_execution_id = req_body.get('batch_execution_id')
-        workflows = req_body.get('workflows', [])
-        layer = req_body.get('layer', 'Unknown')
-        batch_config = req_body.get('batch_config', {})
+        # Validate required parameters
+        required_params = ['batch_execution_id', 'workflows']
+        missing_params = [param for param in required_params if not req_body.get(param)]
         
-        if not batch_execution_id or not workflows:
+        if missing_params:
             return func.HttpResponse(
-                json.dumps({"error": "batch_execution_id and workflows are required"}),
+                json.dumps({
+                    "error": f"Missing required parameters: {', '.join(missing_params)}",
+                    "error_type": "missing_parameters",
+                    "required_parameters": required_params
+                }),
                 status_code=400,
                 headers={"Content-Type": "application/json"}
             )
 
-        logging.info(f"Triggering {len(workflows)} workflows in layer {layer}")
+        batch_execution_id = req_body.get('batch_execution_id')
+        workflows = req_body.get('workflows', [])
+        layer = req_body.get('layer', 'Unknown')
+        layer_index = req_body.get('layer_index', 0)
+        batch_config = req_body.get('batch_config', {})
+        
+        if not workflows:
+            return func.HttpResponse(
+                json.dumps({
+                    "status": "completed",
+                    "layer": layer,
+                    "layer_index": layer_index,
+                    "message": "No workflows to trigger in this layer",
+                    "triggered_count": 0,
+                    "skipped_count": 0,
+                    "failed_count": 0
+                }),
+                status_code=200,
+                headers={"Content-Type": "application/json"}
+            )
+
+        logging.info(f"Triggering {len(workflows)} workflows in layer {layer} (index: {layer_index})")
 
         triggered_workflows = []
         failed_workflows = []
         skipped_workflows = []
 
-        # Process each workflow with staggered delays
+        # Process each workflow with enhanced error handling
         for i, workflow in enumerate(workflows):
             try:
-                # Add delay between workflow triggers to reduce database conflicts
+                # Validate workflow structure
+                if not isinstance(workflow, dict) or 'workflow_name' not in workflow:
+                    error_msg = f"Invalid workflow structure at index {i}"
+                    logging.error(error_msg)
+                    failed_workflows.append({
+                        'workflow_index': i,
+                        'workflow_name': workflow.get('workflow_name', f'workflow_{i}'),
+                        'error': error_msg
+                    })
+                    continue
+
+                # Add staggered delay for database conflict reduction
                 if i > 0:
                     delay = min(2.0 + i * 1.0, 10.0)  # Progressive delay up to 10 seconds
                     logging.info(f"Staggered delay: {delay:.1f}s before triggering {workflow['workflow_name']}")
@@ -171,41 +266,65 @@ def trigger_workflows(req_body: dict) -> func.HttpResponse:
                     batch_config=batch_config
                 )
 
+                # Process results with enhanced categorization
                 if result['status'] == 'triggered':
                     triggered_workflows.append({
                         'workflow_name': workflow['workflow_name'],
                         'run_id': result['run_id'],
-                        'job_id': workflow['job_id']
+                        'job_id': workflow.get('job_id'),
+                        'trigger_time': datetime.now().isoformat()
                     })
                 elif result['status'] == 'skipped':
                     skipped_workflows.append({
                         'workflow_name': workflow['workflow_name'],
-                        'reason': result.get('reason', 'Unknown')
+                        'reason': result.get('reason', 'Unknown'),
+                        'skip_type': result.get('skip_type', 'staleness')
                     })
                 else:
                     failed_workflows.append({
                         'workflow_name': workflow['workflow_name'],
-                        'error': result.get('error', 'Unknown error')
+                        'error': result.get('error', 'Unknown error'),
+                        'error_type': result.get('error_type', 'trigger_error')
                     })
 
             except Exception as e:
                 logging.error(f"Error triggering workflow {workflow.get('workflow_name', 'Unknown')}: {str(e)}")
                 failed_workflows.append({
                     'workflow_name': workflow.get('workflow_name', 'Unknown'),
-                    'error': str(e)
+                    'error': str(e),
+                    'error_type': 'execution_error'
                 })
 
-        # Return summary for Logic App to process
+        # Enhanced response with monitoring metadata
         response_data = {
             "status": "completed",
             "layer": layer,
-            "triggered_count": len(triggered_workflows),
-            "skipped_count": len(skipped_workflows),
-            "failed_count": len(failed_workflows),
+            "layer_index": layer_index,
+            "batch_execution_id": batch_execution_id,
+            "execution_summary": {
+                "total_workflows": len(workflows),
+                "triggered_count": len(triggered_workflows),
+                "skipped_count": len(skipped_workflows),
+                "failed_count": len(failed_workflows),
+                "success_rate": len(triggered_workflows) / len(workflows) if workflows else 0
+            },
             "triggered_workflows": triggered_workflows,
             "skipped_workflows": skipped_workflows,
-            "failed_workflows": failed_workflows
+            "failed_workflows": failed_workflows,
+            "next_action": "monitor_layer" if triggered_workflows else "proceed_to_next_layer"
         }
+
+        # Update batch execution log with layer results
+        update_batch_execution_log(
+            batch_execution_id=batch_execution_id,
+            successful_workflows=len(triggered_workflows),
+            failed_workflows=len(failed_workflows),
+            skipped_workflows=len(skipped_workflows),
+            increment_counts=True
+        )
+
+        logging.info(f"Layer {layer} triggering completed: {len(triggered_workflows)} triggered, "
+                    f"{len(skipped_workflows)} skipped, {len(failed_workflows)} failed")
 
         return func.HttpResponse(
             json.dumps(response_data),
@@ -218,25 +337,131 @@ def trigger_workflows(req_body: dict) -> func.HttpResponse:
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
-                "message": f"Failed to trigger workflows: {str(e)}"
+                "error_type": "workflow_trigger_error",
+                "message": f"Failed to trigger workflows: {str(e)}",
+                "layer": req_body.get('layer', 'Unknown')
+            }),
+            status_code=500,
+            headers={"Content-Type": "application/json"}
+        )
+
+def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
+    """
+    NEW: Trigger a single workflow - designed for Logic App parallel execution
+    This enables true parallel execution of workflows within a layer
+    """
+    try:
+        # Validate required parameters
+        required_params = ['workflow', 'batch_execution_id', 'batch_config']
+        missing_params = [param for param in required_params if not req_body.get(param)]
+        
+        if missing_params:
+            return func.HttpResponse(
+                json.dumps({
+                    "error": f"Missing required parameters: {', '.join(missing_params)}",
+                    "error_type": "missing_parameters",
+                    "required_parameters": required_params
+                }),
+                status_code=400,
+                headers={"Content-Type": "application/json"}
+            )
+
+        workflow = req_body.get('workflow')
+        batch_execution_id = req_body.get('batch_execution_id')
+        batch_config = req_body.get('batch_config')
+        layer = req_body.get('layer', 'Unknown')
+        
+        # Validate workflow structure
+        if not isinstance(workflow, dict) or 'workflow_name' not in workflow:
+            return func.HttpResponse(
+                json.dumps({
+                    "error": "Invalid workflow structure. Must be dict with 'workflow_name'",
+                    "error_type": "invalid_workflow_structure"
+                }),
+                status_code=400,
+                headers={"Content-Type": "application/json"}
+            )
+
+        workflow_name = workflow['workflow_name']
+        logging.info(f"Triggering single workflow: {workflow_name} in layer: {layer}")
+
+        # Trigger the workflow
+        result = trigger_single_workflow(
+            workflow=workflow,
+            batch_execution_id=batch_execution_id,
+            batch_config=batch_config
+        )
+
+        # Enhanced response formatting for Logic App consumption
+        if result['status'] == 'triggered':
+            response_data = {
+                "status": "success",
+                "workflow_name": workflow_name,
+                "run_id": result['run_id'],
+                "job_id": workflow.get('job_id'),
+                "trigger_time": datetime.now().isoformat(),
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "requires_monitoring": True
+            }
+            status_code = 200
+            
+        elif result['status'] == 'skipped':
+            response_data = {
+                "status": "skipped",
+                "workflow_name": workflow_name,
+                "reason": result.get('reason', 'Unknown'),
+                "skip_type": result.get('skip_type', 'staleness'),
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "requires_monitoring": False
+            }
+            status_code = 200
+            
+        else:  # failed
+            response_data = {
+                "status": "failed",
+                "workflow_name": workflow_name,
+                "error": result.get('error', 'Unknown error'),
+                "error_type": result.get('error_type', 'trigger_error'),
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "requires_monitoring": False
+            }
+            status_code = 500
+
+        return func.HttpResponse(
+            json.dumps(response_data),
+            status_code=status_code,
+            headers={"Content-Type": "application/json"}
+        )
+
+    except Exception as e:
+        logging.error(f"Error in trigger_single_workflow_endpoint: {str(e)}", exc_info=True)
+        return func.HttpResponse(
+            json.dumps({
+                "status": "error",
+                "error_type": "single_workflow_trigger_error",
+                "workflow_name": req_body.get('workflow', {}).get('workflow_name', 'Unknown'),
+                "message": str(e)
             }),
             status_code=500,
             headers={"Content-Type": "application/json"}
         )
 
 def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_config: dict) -> dict:
-    """Trigger a single workflow and return its status"""
+    """Enhanced single workflow triggering with better error classification"""
     workflow_name = workflow['workflow_name']
     
     try:
-        # Check staleness
+        # Check staleness with enhanced logging
         should_skip, skip_reason = check_workflow_staleness(
             workflow_name, 
             batch_config.get('frequency', 'DAILY')
         )
         
         if should_skip:
-            # Record skip
+            # Record skip with enhanced metadata
             record_workflow_execution(
                 batch_execution_id=batch_execution_id,
                 workflow_name=workflow_name,
@@ -246,30 +471,53 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
                 error_message=skip_reason,
                 is_skipped_due_to_staleness=True
             )
+            logging.info(f"Workflow {workflow_name} skipped: {skip_reason}")
             return {
                 "status": "skipped",
-                "reason": skip_reason
+                "reason": skip_reason,
+                "skip_type": "staleness"
             }
 
-        # Get and validate parameters
+        # Get and validate parameters with enhanced error handling
         params_map = get_params_from_view(workflow_name, ENVIRONMENT)
         if not params_map:
-            raise Exception(f"No parameters found for workflow {workflow_name}")
+            error_msg = f"No parameters found for workflow {workflow_name}"
+            logging.error(error_msg)
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "parameter_not_found"
+            }
 
         validated_params = validate_workflow_parameters(workflow_name, params_map)
         if not validated_params:
-            raise Exception(f"Parameter validation failed for workflow {workflow_name}")
+            error_msg = f"Parameter validation failed for workflow {workflow_name}"
+            logging.error(error_msg)
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "parameter_validation_failed"
+            }
 
-        # Trigger the workflow
-        trigger_response = trigger_databricks_job(
-            workflow, 
-            ENVIRONMENT, 
-            validated_params, 
-            batch_config['batch_id'], 
-            batch_execution_id
-        )
+        # Trigger the workflow with enhanced error handling
+        try:
+            trigger_response = trigger_databricks_job(
+                workflow, 
+                ENVIRONMENT, 
+                validated_params, 
+                batch_config['batch_id'], 
+                batch_execution_id
+            )
+        except requests.exceptions.RequestException as req_err:
+            error_msg = f"Databricks API request failed: {str(req_err)}"
+            logging.error(error_msg)
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "databricks_api_error"
+            }
 
-        # Extract run_id
+        # Extract run_id with better error handling
         run_id: int = None
         if isinstance(trigger_response, dict):
             run_id = trigger_response.get('run_id') or trigger_response.get('number_in_job')
@@ -277,9 +525,15 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
             run_id = trigger_response
 
         if not run_id:
-            raise Exception(f"No run_id found in trigger response: {trigger_response}")
+            error_msg = f"No run_id found in trigger response: {trigger_response}"
+            logging.error(error_msg)
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "missing_run_id"
+            }
 
-        # Record execution start
+        # Record execution start with enhanced logging
         record_workflow_execution(
             batch_execution_id=batch_execution_id,
             workflow_name=workflow_name,
@@ -294,11 +548,21 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
             "run_id": run_id
         }
 
-    except Exception as e:
-        logging.error(f"Failed to trigger workflow {workflow_name}: {str(e)}")
+    except DatabaseError as db_err:
+        error_msg = f"Database error for workflow {workflow_name}: {str(db_err)}"
+        logging.error(error_msg)
         return {
             "status": "failed",
-            "error": str(e)
+            "error": error_msg,
+            "error_type": "database_error"
+        }
+    except Exception as e:
+        error_msg = f"Unexpected error triggering workflow {workflow_name}: {str(e)}"
+        logging.error(error_msg, exc_info=True)
+        return {
+            "status": "failed",
+            "error": error_msg,
+            "error_type": "unexpected_error"
         }
 
 

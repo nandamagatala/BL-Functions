@@ -1,0 +1,644 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "parameters": {},
+        "triggers": {
+            "manual": {
+                "type": "Request",
+                "kind": "Http",
+                "inputs": {
+                    "method": "POST",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "batch_id": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "batch_id"
+                        ]
+                    }
+                }
+            }
+        },
+        "actions": {
+            "Initialize_BatchFailed": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "BatchFailed",
+                            "type": "boolean",
+                            "value": false
+                        }
+                    ]
+                },
+                "runAfter": {}
+            },
+            "Initialize_FailedLayer": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "FailedLayer",
+                            "type": "string",
+                            "value": ""
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Initialize_BatchFailed": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Initialize_ErrorMessage": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "ErrorMessage",
+                            "type": "string",
+                            "value": ""
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Initialize_FailedLayer": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Initialize_BatchExecutionId": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "BatchExecutionId",
+                            "type": "string",
+                            "value": ""
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Initialize_ErrorMessage": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Initialize_TotalWorkflowsTriggered": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "TotalWorkflowsTriggered",
+                            "type": "integer",
+                            "value": 0
+                        }
+                    ]
+                },
+                "runAfter": {
+                    "Initialize_BatchExecutionId": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Initialize_Batch": {
+                "type": "Http",
+                "inputs": {
+                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
+                    "method": "POST",
+                    "headers": {
+                        "Content-Type": "application/json"
+                    },
+                    "body": {
+                        "action": "initialize_batch",
+                        "batch_id": "@triggerBody()?['batch_id']"
+                    },
+                    "retryPolicy": {
+                        "type": "fixed",
+                        "interval": "PT10S",
+                        "count": 3
+                    }
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                },
+                "runAfter": {
+                    "Initialize_TotalWorkflowsTriggered": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Set_Batch_Execution_Id": {
+                "type": "SetVariable",
+                "inputs": {
+                    "name": "BatchExecutionId",
+                    "value": "@body('Initialize_Batch')['batch_execution_id']"
+                },
+                "runAfter": {
+                    "Initialize_Batch": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Check_Batch_Initialization": {
+                "type": "If",
+                "expression": {
+                    "equals": [
+                        "@body('Initialize_Batch')['status']",
+                        "initialized"
+                    ]
+                },
+                "actions": {
+                    "Process_Layers_Sequential": {
+                        "type": "Foreach",
+                        "foreach": "@body('Initialize_Batch')['layers']",
+                        "runtimeConfiguration": {
+                            "concurrency": {
+                                "repetitions": 1
+                            }
+                        },
+                        "actions": {
+                            "Check_If_Previous_Layer_Failed": {
+                                "type": "If",
+                                "expression": {
+                                    "equals": [
+                                        "@variables('BatchFailed')",
+                                        false
+                                    ]
+                                },
+                                "actions": {
+                                    "Log_Layer_Start": {
+                                        "type": "Compose",
+                                        "inputs": {
+                                            "message": "Starting layer processing",
+                                            "layer": "@items('Process_Layers_Sequential')['layer']",
+                                            "layer_index": "@iterationIndex('Process_Layers_Sequential')",
+                                            "workflow_count": "@length(items('Process_Layers_Sequential')['workflows'])",
+                                            "timestamp": "@utcNow()"
+                                        }
+                                    },
+                                    "Trigger_Workflows_In_Layer_Parallel": {
+                                        "type": "Foreach",
+                                        "foreach": "@items('Process_Layers_Sequential')['workflows']",
+                                        "runtimeConfiguration": {
+                                            "concurrency": {
+                                                "repetitions": 5
+                                            }
+                                        },
+                                        "actions": {
+                                            "Trigger_Single_Workflow": {
+                                                "type": "Http",
+                                                "inputs": {
+                                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
+                                                    "method": "POST",
+                                                    "headers": {
+                                                        "Content-Type": "application/json"
+                                                    },
+                                                    "body": {
+                                                        "action": "trigger_single_workflow",
+                                                        "workflow": "@items('Trigger_Workflows_In_Layer_Parallel')",
+                                                        "batch_execution_id": "@variables('BatchExecutionId')",
+                                                        "batch_config": "@body('Initialize_Batch')['batch_config']",
+                                                        "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                        "layer_index": "@iterationIndex('Process_Layers_Sequential')"
+                                                    },
+                                                    "retryPolicy": {
+                                                        "type": "fixed",
+                                                        "interval": "PT5S",
+                                                        "count": 2
+                                                    }
+                                                },
+                                                "runtimeConfiguration": {
+                                                    "contentTransfer": {
+                                                        "transferMode": "Chunked"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Log_Layer_Start": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    },
+                                    "Monitor_Layer_Until_Complete": {
+                                        "type": "Until",
+                                        "expression": "@or(equals(body('Monitor_Layer_Workflows')['layer_complete'], true), equals(body('Monitor_Layer_Workflows')['should_continue_monitoring'], false))",
+                                        "limit": {
+                                            "count": 30,
+                                            "timeout": "PT30M"
+                                        },
+                                        "actions": {
+                                            "Monitor_Layer_Workflows": {
+                                                "type": "Http",
+                                                "inputs": {
+                                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointWorkflowMonitor?code=fqH8DTJOcvJEMQZw-HGB4ZF-tttYKWl9wE4C9B_WIhdtAzFuZrUvTA==",
+                                                    "method": "POST",
+                                                    "headers": {
+                                                        "Content-Type": "application/json"
+                                                    },
+                                                    "body": {
+                                                        "action": "monitor_batch",
+                                                        "batch_execution_id": "@variables('BatchExecutionId')",
+                                                        "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                        "layer_index": "@iterationIndex('Process_Layers_Sequential')"
+                                                    },
+                                                    "retryPolicy": {
+                                                        "type": "fixed",
+                                                        "interval": "PT5S",
+                                                        "count": 2
+                                                    }
+                                                },
+                                                "runtimeConfiguration": {
+                                                    "contentTransfer": {
+                                                        "transferMode": "Chunked"
+                                                    }
+                                                }
+                                            },
+                                            "Smart_Wait_If_Monitoring_Continues": {
+                                                "type": "If",
+                                                "expression": {
+                                                    "equals": [
+                                                        "@body('Monitor_Layer_Workflows')['should_continue_monitoring']",
+                                                        true
+                                                    ]
+                                                },
+                                                "actions": {
+                                                    "Brief_Wait_Before_Next_Check": {
+                                                        "type": "Wait",
+                                                        "inputs": {
+                                                            "interval": {
+                                                                "count": 30,
+                                                                "unit": "Second"
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "else": {
+                                                    "actions": {
+                                                        "Log_Monitoring_Complete": {
+                                                            "type": "Compose",
+                                                            "inputs": {
+                                                                "message": "Layer monitoring complete - exiting early",
+                                                                "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                                "completion_summary": "@body('Monitor_Layer_Workflows')['monitoring_summary']",
+                                                                "early_exit": true,
+                                                                "timestamp": "@utcNow()"
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "runAfter": {
+                                                    "Monitor_Layer_Workflows": [
+                                                        "Succeeded"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Trigger_Workflows_In_Layer_Parallel": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    },
+                                    "Update_Layer_Results": {
+                                        "type": "Http",
+                                        "inputs": {
+                                            "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                            "method": "POST",
+                                            "headers": {
+                                                "Content-Type": "application/json"
+                                            },
+                                            "body": {
+                                                "action": "update_layer_results",
+                                                "batch_execution_id": "@variables('BatchExecutionId')",
+                                                "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                "layer_index": "@iterationIndex('Process_Layers_Sequential')",
+                                                "monitoring_summary": "@body('Monitor_Layer_Workflows')['monitoring_summary']",
+                                                "workflow_statuses": "@body('Monitor_Layer_Workflows')['workflow_statuses']"
+                                            },
+                                            "retryPolicy": {
+                                                "type": "fixed",
+                                                "interval": "PT5S",
+                                                "count": 2
+                                            }
+                                        },
+                                        "runtimeConfiguration": {
+                                            "contentTransfer": {
+                                                "transferMode": "Chunked"
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Monitor_Layer_Until_Complete": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    },
+                                    "Check_Layer_Success": {
+                                        "type": "If",
+                                        "expression": {
+                                            "equals": [
+                                                "@body('Monitor_Layer_Workflows')['layer_success']",
+                                                false
+                                            ]
+                                        },
+                                        "actions": {
+                                            "Set_Batch_Failed_Flag": {
+                                                "type": "SetVariable",
+                                                "inputs": {
+                                                    "name": "BatchFailed",
+                                                    "value": true
+                                                }
+                                            },
+                                            "Set_Failed_Layer": {
+                                                "type": "SetVariable",
+                                                "inputs": {
+                                                    "name": "FailedLayer",
+                                                    "value": "@items('Process_Layers_Sequential')['layer']"
+                                                },
+                                                "runAfter": {
+                                                    "Set_Batch_Failed_Flag": [
+                                                        "Succeeded"
+                                                    ]
+                                                }
+                                            },
+                                            "Set_Error_Message": {
+                                                "type": "SetVariable",
+                                                "inputs": {
+                                                    "name": "ErrorMessage",
+                                                    "value": "Layer @{items('Process_Layers_Sequential')['layer']} failed with @{body('Monitor_Layer_Workflows')['monitoring_summary']['failed_count']} failed workflows out of @{body('Monitor_Layer_Workflows')['monitoring_summary']['total_workflows']} total workflows"
+                                                },
+                                                "runAfter": {
+                                                    "Set_Failed_Layer": [
+                                                        "Succeeded"
+                                                    ]
+                                                }
+                                            },
+                                            "Log_Layer_Failure": {
+                                                "type": "Compose",
+                                                "inputs": {
+                                                    "message": "Layer failed - stopping batch execution",
+                                                    "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                    "failed_workflows": "@body('Monitor_Layer_Workflows')['monitoring_summary']['failed_count']",
+                                                    "error_details": "@body('Monitor_Layer_Workflows')['workflow_statuses']",
+                                                    "timestamp": "@utcNow()"
+                                                },
+                                                "runAfter": {
+                                                    "Set_Error_Message": [
+                                                        "Succeeded"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "else": {
+                                            "actions": {
+                                                "Log_Layer_Success": {
+                                                    "type": "Compose",
+                                                    "inputs": {
+                                                        "message": "Layer completed successfully",
+                                                        "layer": "@items('Process_Layers_Sequential')['layer']",
+                                                        "completed_workflows": "@body('Monitor_Layer_Workflows')['monitoring_summary']['completed_count']",
+                                                        "skipped_workflows": "@coalesce(body('Monitor_Layer_Workflows')['monitoring_summary']['skipped_count'], 0)",
+                                                        "success_rate": "@body('Monitor_Layer_Workflows')['monitoring_summary']['success_rate']",
+                                                        "timestamp": "@utcNow()"
+                                                    }
+                                                },
+                                                "Update_Total_Workflows_Count": {
+                                                    "type": "SetVariable",
+                                                    "inputs": {
+                                                        "name": "TotalWorkflowsTriggered",
+                                                        "value": "@add(variables('TotalWorkflowsTriggered'), body('Monitor_Layer_Workflows')['monitoring_summary']['total_workflows'])"
+                                                    },
+                                                    "runAfter": {
+                                                        "Log_Layer_Success": [
+                                                            "Succeeded"
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Update_Layer_Results": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    }
+                                },
+                                "else": {
+                                    "actions": {
+                                        "Log_Layer_Skipped_Due_To_Previous_Failure": {
+                                            "type": "Compose",
+                                            "inputs": {
+                                                "message": "Skipping layer due to previous layer failure",
+                                                "skipped_layer": "@items('Process_Layers_Sequential')['layer']",
+                                                "failed_layer": "@variables('FailedLayer')",
+                                                "skip_reason": "Previous layer failed - implementing fail-fast logic",
+                                                "timestamp": "@utcNow()"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "Check_Final_Batch_Status": {
+                        "type": "If",
+                        "expression": {
+                            "equals": [
+                                "@variables('BatchFailed')",
+                                false
+                            ]
+                        },
+                        "actions": {
+                            "Finalize_Successful_Batch": {
+                                "type": "Http",
+                                "inputs": {
+                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                    "method": "POST",
+                                    "headers": {
+                                        "Content-Type": "application/json"
+                                    },
+                                    "body": {
+                                        "action": "finalize_batch",
+                                        "batch_execution_id": "@variables('BatchExecutionId')",
+                                        "batch_success": true,
+                                        "total_workflows_processed": "@variables('TotalWorkflowsTriggered')",
+                                        "completion_time": "@utcNow()"
+                                    },
+                                    "retryPolicy": {
+                                        "type": "fixed",
+                                        "interval": "PT5S",
+                                        "count": 3
+                                    }
+                                },
+                                "runtimeConfiguration": {
+                                    "contentTransfer": {
+                                        "transferMode": "Chunked"
+                                    }
+                                }
+                            },
+                            "Log_Batch_Success": {
+                                "type": "Compose",
+                                "inputs": {
+                                    "message": "Batch execution completed successfully",
+                                    "batch_execution_id": "@variables('BatchExecutionId')",
+                                    "total_workflows": "@variables('TotalWorkflowsTriggered')",
+                                    "completion_time": "@utcNow()"
+                                },
+                                "runAfter": {
+                                    "Finalize_Successful_Batch": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            }
+                        },
+                        "else": {
+                            "actions": {
+                                "Finalize_Failed_Batch": {
+                                    "type": "Http",
+                                    "inputs": {
+                                        "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                        "method": "POST",
+                                        "headers": {
+                                            "Content-Type": "application/json"
+                                        },
+                                        "body": {
+                                            "action": "finalize_batch",
+                                            "batch_execution_id": "@variables('BatchExecutionId')",
+                                            "batch_success": false,
+                                            "error_message": "@variables('ErrorMessage')",
+                                            "failed_layer": "@variables('FailedLayer')",
+                                            "total_workflows_processed": "@variables('TotalWorkflowsTriggered')",
+                                            "failure_time": "@utcNow()"
+                                        },
+                                        "retryPolicy": {
+                                            "type": "fixed",
+                                            "interval": "PT5S",
+                                            "count": 3
+                                        }
+                                    },
+                                    "runtimeConfiguration": {
+                                        "contentTransfer": {
+                                            "transferMode": "Chunked"
+                                        }
+                                    }
+                                },
+                                "Log_Batch_Failure": {
+                                    "type": "Compose",
+                                    "inputs": {
+                                        "message": "Batch execution failed",
+                                        "batch_execution_id": "@variables('BatchExecutionId')",
+                                        "failed_layer": "@variables('FailedLayer')",
+                                        "error_message": "@variables('ErrorMessage')",
+                                        "failure_time": "@utcNow()"
+                                    },
+                                    "runAfter": {
+                                        "Finalize_Failed_Batch": [
+                                            "Succeeded"
+                                        ]
+                                    }
+                                },
+                                "Terminate_Batch_On_Failure": {
+                                    "type": "Terminate",
+                                    "inputs": {
+                                        "runStatus": "Failed",
+                                        "runError": {
+                                            "code": "BatchExecutionFailed",
+                                            "message": "@variables('ErrorMessage')"
+                                        }
+                                    },
+                                    "runAfter": {
+                                        "Log_Batch_Failure": [
+                                            "Succeeded",
+                                            "Failed"
+                                        ]
+                                    }
+                                }
+                            }
+                        },
+                        "runAfter": {
+                            "Process_Layers_Sequential": [
+                                "Succeeded"
+                            ]
+                        }
+                    }
+                },
+                "else": {
+                    "actions": {
+                        "Log_Batch_Initialization_Failed": {
+                            "type": "Compose",
+                            "inputs": {
+                                "message": "Batch initialization failed",
+                                "error": "@body('Initialize_Batch')",
+                                "timestamp": "@utcNow()"
+                            }
+                        },
+                        "Terminate_On_Initialization_Failure": {
+                            "type": "Terminate",
+                            "inputs": {
+                                "runStatus": "Failed",
+                                "runError": {
+                                    "code": "BatchInitializationFailed",
+                                    "message": "@coalesce(body('Initialize_Batch')?['message'], 'Batch initialization failed - check batch configuration')"
+                                }
+                            },
+                            "runAfter": {
+                                "Log_Batch_Initialization_Failed": [
+                                    "Succeeded"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "runAfter": {
+                    "Set_Batch_Execution_Id": [
+                        "Succeeded"
+                    ]
+                }
+            },
+            "Handle_Global_Workflow_Failure": {
+                "type": "Http",
+                "inputs": {
+                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                    "method": "POST",
+                    "headers": {
+                        "Content-Type": "application/json"
+                    },
+                    "body": {
+                        "action": "finalize_batch",
+                        "batch_execution_id": "@coalesce(variables('BatchExecutionId'), 'unknown')",
+                        "batch_success": false,
+                        "error_message": "@coalesce(variables('ErrorMessage'), 'Unexpected workflow execution failure')",
+                        "failure_type": "global_failure",
+                        "failure_time": "@utcNow()"
+                    },
+                    "retryPolicy": {
+                        "type": "fixed",
+                        "interval": "PT10S",
+                        "count": 3
+                    }
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                },
+                "runAfter": {
+                    "Check_Batch_Initialization": [
+                        "Failed",
+                        "Skipped",
+                        "TimedOut"
+                    ]
+                }
+            }
+        },
+        "outputs": {}
+    },
+    "kind": "Stateful"
+}
