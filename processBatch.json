@@ -88,14 +88,14 @@
                     ]
                 }
             },
-            "Initialize_TotalWorkflowsTriggered": {
+            "Initialize_TriggeredWorkflows": {
                 "type": "InitializeVariable",
                 "inputs": {
                     "variables": [
                         {
-                            "name": "TotalWorkflowsTriggered",
-                            "type": "integer",
-                            "value": 0
+                            "name": "TriggeredWorkflows",
+                            "type": "array",
+                            "value": []
                         }
                     ]
                 },
@@ -129,7 +129,7 @@
                     }
                 },
                 "runAfter": {
-                    "Initialize_TotalWorkflowsTriggered": [
+                    "Initialize_TriggeredWorkflows": [
                         "Succeeded"
                     ]
                 }
@@ -178,9 +178,20 @@
                                         "inputs": {
                                             "message": "Starting layer processing",
                                             "layer": "@items('Process_Layers_Sequential')['layer']",
-                                            "layer_index": "@iterationIndex('Process_Layers_Sequential')",
                                             "workflow_count": "@length(items('Process_Layers_Sequential')['workflows'])",
                                             "timestamp": "@utcNow()"
+                                        }
+                                    },
+                                    "Reset_Triggered_Workflows_For_Layer": {
+                                        "type": "SetVariable",
+                                        "inputs": {
+                                            "name": "TriggeredWorkflows",
+                                            "value": []
+                                        },
+                                        "runAfter": {
+                                            "Log_Layer_Start": [
+                                                "Succeeded"
+                                            ]
                                         }
                                     },
                                     "Trigger_Workflows_In_Layer_Parallel": {
@@ -205,8 +216,7 @@
                                                         "workflow": "@items('Trigger_Workflows_In_Layer_Parallel')",
                                                         "batch_execution_id": "@variables('BatchExecutionId')",
                                                         "batch_config": "@body('Initialize_Batch')['batch_config']",
-                                                        "layer": "@items('Process_Layers_Sequential')['layer']",
-                                                        "layer_index": "@iterationIndex('Process_Layers_Sequential')"
+                                                        "layer": "@items('Process_Layers_Sequential')['layer']"
                                                     },
                                                     "retryPolicy": {
                                                         "type": "fixed",
@@ -219,10 +229,28 @@
                                                         "transferMode": "Chunked"
                                                     }
                                                 }
+                                            },
+                                            "Add_Triggered_Workflow_To_Array": {
+                                                "type": "AppendToArrayVariable",
+                                                "inputs": {
+                                                    "name": "TriggeredWorkflows",
+                                                    "value": {
+                                                        "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
+                                                        "workflow_execution_id": "@body('Trigger_Single_Workflow')['workflow_execution_id']",
+                                                        "databricks_run_id": "@body('Trigger_Single_Workflow')['databricks_run_id']",
+                                                        "trigger_status": "@body('Trigger_Single_Workflow')['status']",
+                                                        "trigger_time": "@utcNow()"
+                                                    }
+                                                },
+                                                "runAfter": {
+                                                    "Trigger_Single_Workflow": [
+                                                        "Succeeded"
+                                                    ]
+                                                }
                                             }
                                         },
                                         "runAfter": {
-                                            "Log_Layer_Start": [
+                                            "Reset_Triggered_Workflows_For_Layer": [
                                                 "Succeeded"
                                             ]
                                         }
@@ -247,7 +275,7 @@
                                                         "action": "monitor_batch",
                                                         "batch_execution_id": "@variables('BatchExecutionId')",
                                                         "layer": "@items('Process_Layers_Sequential')['layer']",
-                                                        "layer_index": "@iterationIndex('Process_Layers_Sequential')"
+                                                        "workflows": "@variables('TriggeredWorkflows')"
                                                     },
                                                     "retryPolicy": {
                                                         "type": "fixed",
@@ -288,6 +316,7 @@
                                                                 "message": "Layer monitoring complete - exiting early",
                                                                 "layer": "@items('Process_Layers_Sequential')['layer']",
                                                                 "completion_summary": "@body('Monitor_Layer_Workflows')['monitoring_summary']",
+                                                                "workflow_statuses": "@body('Monitor_Layer_Workflows')['workflow_statuses']",
                                                                 "early_exit": true,
                                                                 "timestamp": "@utcNow()"
                                                             }
@@ -319,7 +348,6 @@
                                                 "action": "update_layer_results",
                                                 "batch_execution_id": "@variables('BatchExecutionId')",
                                                 "layer": "@items('Process_Layers_Sequential')['layer']",
-                                                "layer_index": "@iterationIndex('Process_Layers_Sequential')",
                                                 "monitoring_summary": "@body('Monitor_Layer_Workflows')['monitoring_summary']",
                                                 "workflow_statuses": "@body('Monitor_Layer_Workflows')['workflow_statuses']"
                                             },
@@ -387,6 +415,7 @@
                                                     "layer": "@items('Process_Layers_Sequential')['layer']",
                                                     "failed_workflows": "@body('Monitor_Layer_Workflows')['monitoring_summary']['failed_count']",
                                                     "error_details": "@body('Monitor_Layer_Workflows')['workflow_statuses']",
+                                                    "triggered_workflows": "@variables('TriggeredWorkflows')",
                                                     "timestamp": "@utcNow()"
                                                 },
                                                 "runAfter": {
@@ -406,19 +435,9 @@
                                                         "completed_workflows": "@body('Monitor_Layer_Workflows')['monitoring_summary']['completed_count']",
                                                         "skipped_workflows": "@coalesce(body('Monitor_Layer_Workflows')['monitoring_summary']['skipped_count'], 0)",
                                                         "success_rate": "@body('Monitor_Layer_Workflows')['monitoring_summary']['success_rate']",
+                                                        "triggered_workflows": "@variables('TriggeredWorkflows')",
+                                                        "final_statuses": "@body('Monitor_Layer_Workflows')['workflow_statuses']",
                                                         "timestamp": "@utcNow()"
-                                                    }
-                                                },
-                                                "Update_Total_Workflows_Count": {
-                                                    "type": "SetVariable",
-                                                    "inputs": {
-                                                        "name": "TotalWorkflowsTriggered",
-                                                        "value": "@add(variables('TotalWorkflowsTriggered'), body('Monitor_Layer_Workflows')['monitoring_summary']['total_workflows'])"
-                                                    },
-                                                    "runAfter": {
-                                                        "Log_Layer_Success": [
-                                                            "Succeeded"
-                                                        ]
                                                     }
                                                 }
                                             }
@@ -468,7 +487,6 @@
                                         "action": "finalize_batch",
                                         "batch_execution_id": "@variables('BatchExecutionId')",
                                         "batch_success": true,
-                                        "total_workflows_processed": "@variables('TotalWorkflowsTriggered')",
                                         "completion_time": "@utcNow()"
                                     },
                                     "retryPolicy": {
@@ -488,7 +506,6 @@
                                 "inputs": {
                                     "message": "Batch execution completed successfully",
                                     "batch_execution_id": "@variables('BatchExecutionId')",
-                                    "total_workflows": "@variables('TotalWorkflowsTriggered')",
                                     "completion_time": "@utcNow()"
                                 },
                                 "runAfter": {
@@ -514,7 +531,6 @@
                                             "batch_success": false,
                                             "error_message": "@variables('ErrorMessage')",
                                             "failed_layer": "@variables('FailedLayer')",
-                                            "total_workflows_processed": "@variables('TotalWorkflowsTriggered')",
                                             "failure_time": "@utcNow()"
                                         },
                                         "retryPolicy": {
