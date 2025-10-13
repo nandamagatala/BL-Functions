@@ -132,9 +132,9 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
                 headers={"Content-Type": "application/json"}
             )
 
-        # Get batch configuration with enhanced logging
-        logging.info("📋 Retrieving batch configuration")
-        batch_config = get_batch_config(batch_id)
+        # FIXED: Get batch configuration from database using proper schema
+        logging.info("📋 Retrieving batch configuration from database")
+        batch_config = get_batch_config_from_db(batch_id)
         
         if not batch_config:
             error_msg = f"Batch configuration not found for batch_id: {batch_id}"
@@ -157,7 +157,7 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
         logging.info(f"   🔢 Max Parallel Jobs: {batch_config.get('max_parallel_jobs')}")
         logging.info(f"   🆔 Generated Batch Execution ID: {batch_execution_id}")
 
-        # Create batch execution log
+        # FIXED: Create batch execution log with proper database schema
         logging.info("📝 Creating batch execution log")
         create_batch_execution_log(batch_execution_id, batch_config)
 
@@ -207,8 +207,7 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
 
 def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
     """
-    FIXED: Trigger a single workflow with proper database schema handling
-    This function now works with the existing database schema without databricks_run_id column
+    Trigger a single workflow with proper database schema handling
     """
     operation_start_time = time.time()
     
@@ -290,8 +289,8 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
             response_data = {
                 "status": "success",
                 "workflow_name": workflow_name,
-                "databricks_run_id": result['databricks_run_id'],  # Keep for Logic App
-                "workflow_execution_id": result['workflow_execution_id'],  # UUID for database
+                "databricks_run_id": result['databricks_run_id'],
+                "workflow_execution_id": result['workflow_execution_id'],
                 "job_id": workflow.get('job_id'),
                 "trigger_time": datetime.now().isoformat(),
                 "batch_execution_id": batch_execution_id,
@@ -308,7 +307,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
             response_data = {
                 "status": "skipped",
                 "workflow_name": workflow_name,
-                "databricks_run_id": 0,  # No run ID for skipped workflows
+                "databricks_run_id": 0,
                 "workflow_execution_id": result['workflow_execution_id'],
                 "reason": result.get('reason', 'Unknown'),
                 "skip_type": result.get('skip_type', 'staleness'),
@@ -326,7 +325,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
             response_data = {
                 "status": "failed",
                 "workflow_name": workflow_name,
-                "databricks_run_id": 0,  # No run ID for failed workflows
+                "databricks_run_id": 0,
                 "workflow_execution_id": result.get('workflow_execution_id', f"FAIL_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"),
                 "error": result.get('error', 'Unknown error'),
                 "error_type": result.get('error_type', 'trigger_error'),
@@ -375,8 +374,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
 
 def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_config: dict) -> dict:
     """
-    FIXED: Enhanced single workflow triggering with proper database schema handling
-    Now works with existing database schema (no databricks_run_id column)
+    Enhanced single workflow triggering with proper database schema handling
     """
     workflow_name = workflow['workflow_name']
     trigger_start_time = time.time()
@@ -408,7 +406,7 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
             logging.info("⏸️  WORKFLOW SKIPPED - RECORDING IN DATABASE")
             logging.info(f"   🆔 Generated Workflow Execution ID: {workflow_execution_id}")
             
-            # FIXED: Record skip without databricks_run_id column
+            # Record skip in database
             record_workflow_execution(
                 batch_execution_id=batch_execution_id,
                 workflow_name=workflow_name,
@@ -427,15 +425,15 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
                 "reason": skip_reason,
                 "skip_type": "staleness",
                 "workflow_execution_id": workflow_execution_id,
-                "databricks_run_id": 0,  # No Databricks run for skipped workflows
+                "databricks_run_id": 0,
                 "processing_time": processing_time
             }
 
-        # Get and validate parameters with enhanced error handling
-        logging.info("📊 PARAMETER RETRIEVAL")
+        # FIXED: Get parameters from database using proper schema
+        logging.info("📊 PARAMETER RETRIEVAL FROM DATABASE")
         params_start_time = time.time()
         
-        params_map = get_params_from_view(workflow_name, ENVIRONMENT)
+        params_map = get_params_from_db(workflow_name, ENVIRONMENT)
         params_time = time.time() - params_start_time
         
         logging.info(f"⚡ Parameter retrieval completed in {params_time:.3f}s")
@@ -531,14 +529,14 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
         logging.info(f"   🎯 Databricks Run ID (for API): {databricks_run_id}")
         logging.info(f"   🆔 Workflow Execution ID (for DB): {workflow_execution_id}")
 
-        # FIXED: Record execution start without databricks_run_id column
+        # Record execution start in database
         logging.info("📝 RECORDING WORKFLOW EXECUTION IN DATABASE")
         db_start_time = time.time()
         
         record_workflow_execution(
             batch_execution_id=batch_execution_id,
             workflow_name=workflow_name,
-            workflow_execution_id=workflow_execution_id,  # UUID for database operations
+            workflow_execution_id=workflow_execution_id,
             status=WorkflowStatus.RUNNING.value
         )
         
@@ -554,8 +552,8 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
         
         return {
             "status": "triggered",
-            "databricks_run_id": databricks_run_id,  # For Logic App and API calls
-            "workflow_execution_id": workflow_execution_id,  # For database operations
+            "databricks_run_id": databricks_run_id,
+            "workflow_execution_id": workflow_execution_id,
             "processing_time": processing_time
         }
 
@@ -596,8 +594,8 @@ def record_workflow_execution(
     dependency_check_summary: Optional[str] = None
 ) -> None:
     """
-    FIXED: Record workflow execution with proper database schema (no databricks_run_id column)
-    This function now only uses columns that exist in the database
+    FIXED: Record workflow execution using exact database schema
+    Based on workflow_execution_log schema provided
     """
     
     db_operation_start_time = time.time()
@@ -632,7 +630,7 @@ def record_workflow_execution(
                 logging.info(f"   📊 Record exists: {existing_record is not None}")
                 
                 if existing_record:
-                    # FIXED: Update existing record - only use existing columns
+                    # FIXED: Update existing record using exact schema columns
                     logging.info("📝 UPDATING EXISTING RECORD")
                     update_query = """
                         UPDATE beliv_prd.synexis.workflow_execution_log 
@@ -663,7 +661,7 @@ def record_workflow_execution(
                     logging.info(f"   📊 Rows affected: {rows_affected}")
                     
                 else:
-                    # FIXED: Insert new record - only use existing columns
+                    # FIXED: Insert new record using exact schema columns
                     logging.info("📝 INSERTING NEW RECORD")
                     insert_query = """
                         INSERT INTO beliv_prd.synexis.workflow_execution_log (
@@ -727,72 +725,80 @@ def record_workflow_execution(
         
         raise DatabaseError(f"Failed to record workflow execution: {str(e)}")
 
-# Add other helper functions with enhanced logging...
-
-def get_batch_config(batch_id: str) -> Optional[dict]:
-    """Get batch configuration with enhanced logging"""
+def get_batch_config_from_db(batch_id: str) -> Optional[dict]:
+    """
+    FIXED: Get batch configuration from database using proper schema
+    Query the batch_config table using the provided schema
+    """
     config_start_time = time.time()
     
     try:
-        logging.info(f"📋 RETRIEVING BATCH CONFIGURATION")
+        logging.info(f"📋 RETRIEVING BATCH CONFIGURATION FROM DATABASE")
         logging.info(f"   🆔 Batch ID: {batch_id}")
         
-        # Placeholder implementation - replace with actual database query
-        # This would typically query your batch configuration table
+        query = """
+            SELECT 
+                batch_id,
+                batch_name,
+                frequency,
+                description,
+                max_parallel_jobs,
+                max_retry_count,
+                retry_interval_minutes,
+                job_order,
+                active_flag
+            FROM beliv_prd.synexis.batch_config 
+            WHERE batch_id = ? AND active_flag = true
+        """
         
-        # Mock configuration for testing
-        if batch_id == "Synexis_Daily_Batch":
-            config = {
-                "batch_id": batch_id,
-                "batch_name": "Daily Batch - Synexis",
-                "frequency": "DAILY",
-                "description": "Daily batch processing for Synexis",
-                "max_parallel_jobs": 1,
-                "max_retry_count": 1,
-                "retry_interval_minutes": 1,
-                "job_order": [
-                    {
-                        "layer": "SILVER",
-                        "jobs": [
-                            {
-                                "job_id": 413980071138470,
-                                "workflow_name": "wf_silver_bill_of_material"
-                            }
-                        ]
-                    },
-                    {
-                        "layer": "GOLD",
-                        "jobs": [
-                            {
-                                "job_id": 537337888260854,
-                                "workflow_name": "wf_gold_customer_master"
-                            }
-                        ]
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (batch_id,))
+                query_time = time.time() - query_start_time
+                row = cursor.fetchone()
+                
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                
+                if row:
+                    batch_id_db, batch_name, frequency, description, max_parallel_jobs, max_retry_count, retry_interval_minutes, job_order, active_flag = row
+                    
+                    config = {
+                        "batch_id": batch_id_db,
+                        "batch_name": batch_name,
+                        "frequency": frequency,
+                        "description": description,
+                        "max_parallel_jobs": max_parallel_jobs,
+                        "max_retry_count": max_retry_count,
+                        "retry_interval_minutes": retry_interval_minutes,
+                        "job_order": job_order,  # This is already an array from the schema
+                        "active_flag": active_flag
                     }
-                ],
-                "active_flag": True
-            }
-            
-            config_time = time.time() - config_start_time
-            logging.info(f"✅ Batch configuration retrieved in {config_time:.3f}s")
-            logging.info(f"   🏷️  Config found for: {config.get('batch_name')}")
-            
-            return config
-        else:
-            config_time = time.time() - config_start_time
-            logging.warning(f"⚠️  No configuration found for batch_id: {batch_id}")
-            logging.info(f"   📊 Search completed in {config_time:.3f}s")
-            return None
-            
+                    
+                    config_time = time.time() - config_start_time
+                    logging.info(f"✅ Batch configuration retrieved from database in {config_time:.3f}s")
+                    logging.info(f"   🏷️  Config found for: {batch_name}")
+                    logging.info(f"   📊 Job order layers: {len(job_order) if job_order else 0}")
+                    
+                    return config
+                else:
+                    config_time = time.time() - config_start_time
+                    logging.warning(f"⚠️  No active configuration found for batch_id: {batch_id}")
+                    logging.info(f"   📊 Search completed in {config_time:.3f}s")
+                    return None
+                    
     except Exception as e:
         config_time = time.time() - config_start_time
-        logging.error(f"❌ Error retrieving batch configuration: {str(e)}")
+        logging.error(f"❌ Error retrieving batch configuration from database: {str(e)}")
         logging.error(f"   📊 Failed after {config_time:.3f}s")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         return None
 
 def create_batch_execution_log(batch_execution_id: str, batch_config: dict) -> None:
-    """Create batch execution log with enhanced logging"""
+    """
+    FIXED: Create batch execution log using exact database schema
+    Based on batch_execution_log schema provided
+    """
     log_start_time = time.time()
     
     try:
@@ -800,42 +806,237 @@ def create_batch_execution_log(batch_execution_id: str, batch_config: dict) -> N
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   📋 Batch Config: {batch_config.get('batch_name')}")
         
+        # FIXED: Using exact schema columns from batch_execution_log
+        logging.info("🔧 SCHEMA VALIDATION:")
+        logging.info("   📊 Available columns: batch_execution_id, batch_name, start_time, end_time, status, total_workflows, successful_workflows, failed_workflows, skipped_workflows, error_message, last_updated_at")
+        
         insert_query = """
             INSERT INTO beliv_prd.synexis.batch_execution_log (
                 batch_execution_id,
-                batch_id,
                 batch_name,
-                status,
                 start_time,
-                created_at,
+                status,
+                total_workflows,
+                successful_workflows,
+                failed_workflows,
+                skipped_workflows,
                 last_updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
+        
+        # Extract batch name from config
+        batch_name = batch_config.get('batch_name', f"Batch for {batch_config.get('batch_id', 'Unknown')}")
+        current_time = datetime.now()
+        
+        # Count total workflows from job_order
+        total_workflows = 0
+        job_order = batch_config.get('job_order', [])
+        for layer in job_order:
+            jobs = layer.get('jobs', [])
+            total_workflows += len(jobs)
+        
+        logging.info(f"📋 INSERT PARAMETERS:")
+        logging.info(f"   🆔 batch_execution_id: {batch_execution_id}")
+        logging.info(f"   🏷️  batch_name: {batch_name}")
+        logging.info(f"   ⏰ start_time: {current_time}")
+        logging.info(f"   📊 status: Running")
+        logging.info(f"   🔢 total_workflows: {total_workflows}")
+        logging.info(f"   ✅ successful_workflows: 0")
+        logging.info(f"   ❌ failed_workflows: 0")
+        logging.info(f"   ⏸️  skipped_workflows: 0")
         
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
+                insert_start_time = time.time()
                 cursor.execute(insert_query, (
                     batch_execution_id,
-                    batch_config['batch_id'],
-                    batch_config['batch_name'],
+                    batch_name,
+                    current_time,
                     'Running',
-                    datetime.now(),
-                    datetime.now(),
-                    datetime.now()
+                    total_workflows,
+                    0,  # successful_workflows - initial value
+                    0,  # failed_workflows - initial value
+                    0,  # skipped_workflows - initial value
+                    current_time  # last_updated_at
                 ))
+                insert_time = time.time() - insert_start_time
                 rows_affected = cursor.rowcount
+                
+                commit_start_time = time.time()
                 conn.commit()
+                commit_time = time.time() - commit_start_time
                 
                 log_time = time.time() - log_start_time
-                logging.info(f"✅ Batch execution log created in {log_time:.3f}s")
+                
+                logging.info(f"✅ Batch execution log created successfully")
+                logging.info(f"   ⚡ Insert time: {insert_time:.3f}s")
+                logging.info(f"   ⚡ Commit time: {commit_time:.3f}s")
+                logging.info(f"   ⚡ Total time: {log_time:.3f}s")
                 logging.info(f"   📊 Rows affected: {rows_affected}")
+                
+                if rows_affected == 0:
+                    logging.warning("⚠️  No rows were inserted - this may indicate a constraint violation")
                 
     except Exception as e:
         log_time = time.time() - log_start_time
         logging.error(f"❌ Failed to create batch execution log: {str(e)}")
         logging.error(f"   📊 Failed after {log_time:.3f}s")
+        logging.error(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.error(f"   🏷️  Batch Name: {batch_config.get('batch_name', 'Unknown')}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise DatabaseError(f"Failed to create batch execution log: {str(e)}")
+
+def get_params_from_db(workflow_name: str, environment: str) -> Optional[dict]:
+    """
+    FIXED: Get parameters from database using v_resolved_params view schema
+    Query the v_resolved_params view using the provided schema
+    """
+    params_start_time = time.time()
+    
+    try:
+        logging.info(f"📊 RETRIEVING PARAMETERS FROM DATABASE")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   🌐 Environment: {environment}")
+        
+        query = """
+            SELECT 
+                job_id,
+                workflow_name,
+                env,
+                task_name,
+                final_params_map
+            FROM beliv_prd.synexis.v_resolved_params 
+            WHERE workflow_name = ? AND env = ?
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (workflow_name, environment))
+                query_time = time.time() - query_start_time
+                rows = cursor.fetchall()
+                
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                logging.info(f"   📊 Found {len(rows)} parameter sets")
+                
+                if rows:
+                    # Process the results into a parameters map
+                    params_map = {}
+                    for row in rows:
+                        job_id, wf_name, env, task_name, final_params_map = row
+                        
+                        logging.info(f"   📝 Processing params for task: {task_name}")
+                        logging.info(f"      🆔 Job ID: {job_id}")
+                        logging.info(f"      📋 Params count: {len(final_params_map) if final_params_map else 0}")
+                        
+                        if task_name:
+                            params_map[task_name] = final_params_map or {}
+                        else:
+                            # If no task_name, use workflow-level params
+                            params_map['workflow_params'] = final_params_map or {}
+                    
+                    params_time = time.time() - params_start_time
+                    logging.info(f"✅ Parameters retrieved from database in {params_time:.3f}s")
+                    logging.info(f"   📊 Total parameter sets: {len(params_map)}")
+                    
+                    return params_map
+                else:
+                    params_time = time.time() - params_start_time
+                    logging.warning(f"⚠️  No parameters found for workflow: {workflow_name}, env: {environment}")
+                    logging.info(f"   📊 Search completed in {params_time:.3f}s")
+                    return None
+                    
+    except Exception as e:
+        params_time = time.time() - params_start_time
+        logging.error(f"❌ Error retrieving parameters from database: {str(e)}")
+        logging.error(f"   📊 Failed after {params_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return None
+
+def check_workflow_staleness(workflow_name: str, frequency: str) -> tuple[bool, str]:
+    """
+    FIXED: Check workflow staleness using workflow_config table schema
+    Query the workflow_config table to check last_successful_run
+    """
+    staleness_start_time = time.time()
+    
+    try:
+        logging.info(f"🕐 STALENESS CHECK FROM DATABASE")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   🔄 Frequency: {frequency}")
+        
+        query = """
+            SELECT 
+                last_successful_run,
+                schedule_type,
+                active_flag
+            FROM beliv_prd.synexis.workflow_config 
+            WHERE workflow_name = ? AND active_flag = true
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (workflow_name,))
+                query_time = time.time() - query_start_time
+                row = cursor.fetchone()
+                
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                
+                if row:
+                    last_successful_run, schedule_type, active_flag = row
+                    
+                    logging.info(f"   📊 Last successful run: {last_successful_run}")
+                    logging.info(f"   📅 Schedule type: {schedule_type}")
+                    logging.info(f"   ✅ Active flag: {active_flag}")
+                    
+                    # Check staleness based on frequency and last successful run
+                    should_skip = False
+                    skip_reason = None
+                    
+                    if last_successful_run:
+                        current_time = datetime.now()
+                        time_diff = current_time - last_successful_run
+                        
+                        # Define staleness thresholds based on frequency
+                        if frequency.upper() == 'DAILY':
+                            threshold_hours = 20  # Skip if run within last 20 hours
+                        elif frequency.upper() == 'WEEKLY':
+                            threshold_hours = 144  # Skip if run within last 6 days
+                        elif frequency.upper() == 'MONTHLY':
+                            threshold_hours = 672  # Skip if run within last 28 days
+                        else:
+                            threshold_hours = 1  # Default: skip if run within last hour
+                        
+                        hours_since_last_run = time_diff.total_seconds() / 3600
+                        
+                        logging.info(f"   ⏰ Hours since last run: {hours_since_last_run:.2f}")
+                        logging.info(f"   🎯 Threshold hours: {threshold_hours}")
+                        
+                        if hours_since_last_run < threshold_hours:
+                            should_skip = True
+                            skip_reason = f"Workflow {workflow_name} ran {hours_since_last_run:.2f} hours ago, which is within {threshold_hours}h threshold for {frequency} frequency"
+                    
+                    staleness_time = time.time() - staleness_start_time
+                    logging.info(f"⚡ Staleness check completed in {staleness_time:.3f}s")
+                    logging.info(f"   📊 Should skip: {should_skip}")
+                    logging.info(f"   💭 Reason: {skip_reason}")
+                    
+                    return should_skip, skip_reason
+                else:
+                    staleness_time = time.time() - staleness_start_time
+                    logging.warning(f"⚠️  No workflow config found for: {workflow_name}")
+                    logging.info(f"   📊 Search completed in {staleness_time:.3f}s")
+                    # Default to not skip if no config found
+                    return False, None
+        
+    except Exception as e:
+        staleness_time = time.time() - staleness_start_time
+        logging.error(f"❌ Error checking staleness from database: {str(e)}")
+        logging.error(f"   📊 Failed after {staleness_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        # Default to not skip on error
+        return False, None
 
 def process_job_order_into_layers(job_order: list) -> list:
     """Process job order into layers with enhanced logging"""
@@ -880,72 +1081,6 @@ def process_job_order_into_layers(job_order: list) -> list:
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         return []
 
-def check_workflow_staleness(workflow_name: str, frequency: str) -> tuple[bool, str]:
-    """Check workflow staleness with enhanced logging"""
-    staleness_start_time = time.time()
-    
-    try:
-        logging.info(f"🕐 STALENESS CHECK")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🔄 Frequency: {frequency}")
-        
-        # Placeholder implementation - replace with actual staleness logic
-        # This would typically check last successful run time against frequency
-        
-        # For now, assume all workflows should run (not stale)
-        should_skip = False
-        skip_reason = None
-        
-        if should_skip:
-            skip_reason = f"Workflow {workflow_name} is not stale for {frequency} frequency"
-        
-        staleness_time = time.time() - staleness_start_time
-        logging.info(f"⚡ Staleness check completed in {staleness_time:.3f}s")
-        logging.info(f"   📊 Should skip: {should_skip}")
-        logging.info(f"   💭 Reason: {skip_reason}")
-        
-        return should_skip, skip_reason
-        
-    except Exception as e:
-        staleness_time = time.time() - staleness_start_time
-        logging.error(f"❌ Error checking staleness: {str(e)}")
-        logging.error(f"   📊 Failed after {staleness_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        # Default to not skip on error
-        return False, None
-
-def get_params_from_view(workflow_name: str, environment: str) -> Optional[dict]:
-    """Get parameters from view with enhanced logging"""
-    params_start_time = time.time()
-    
-    try:
-        logging.info(f"📊 RETRIEVING PARAMETERS")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🌐 Environment: {environment}")
-        
-        # Placeholder implementation - replace with actual parameter retrieval
-        # This would typically query your parameter configuration
-        
-        # Mock parameters for testing
-        params = {
-            "param1": "value1",
-            "param2": "value2",
-            "environment": environment
-        }
-        
-        params_time = time.time() - params_start_time
-        logging.info(f"✅ Parameters retrieved in {params_time:.3f}s")
-        logging.info(f"   📊 Parameter count: {len(params)}")
-        
-        return params
-        
-    except Exception as e:
-        params_time = time.time() - params_start_time
-        logging.error(f"❌ Error retrieving parameters: {str(e)}")
-        logging.error(f"   📊 Failed after {params_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return None
-
 def validate_workflow_parameters(workflow_name: str, params_map: dict) -> Optional[dict]:
     """Validate workflow parameters with enhanced logging"""
     validation_start_time = time.time()
@@ -955,17 +1090,21 @@ def validate_workflow_parameters(workflow_name: str, params_map: dict) -> Option
         logging.info(f"   📝 Workflow: {workflow_name}")
         logging.info(f"   📊 Parameters to validate: {len(params_map)}")
         
-        # Placeholder implementation - replace with actual validation logic
-        # This would typically validate required parameters exist and are valid
+        # Basic validation - ensure parameters exist and are not empty
+        validated_params = {}
         
-        # For now, assume all parameters are valid
-        validated_params = params_map
+        for task_name, task_params in params_map.items():
+            if isinstance(task_params, dict) and task_params:
+                validated_params[task_name] = task_params
+                logging.info(f"   ✅ Task '{task_name}': {len(task_params)} parameters validated")
+            else:
+                logging.warning(f"   ⚠️  Task '{task_name}': Empty or invalid parameters")
         
         validation_time = time.time() - validation_start_time
-        logging.info(f"✅ Parameter validation completed in {validation_time:.3f}s")
-        logging.info(f"   📊 Validated parameters: {len(validated_params)}")
+        logging.info(f"⚡ Parameter validation completed in {validation_time:.3f}s")
+        logging.info(f"   📊 Validated parameter sets: {len(validated_params)}")
         
-        return validated_params
+        return validated_params if validated_params else None
         
     except Exception as e:
         validation_time = time.time() - validation_start_time
@@ -986,10 +1125,7 @@ def trigger_databricks_job(workflow: dict, environment: str, validated_params: d
         logging.info(f"   🆔 Batch ID: {batch_id}")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         
-        # Placeholder implementation - replace with actual Databricks API call
-        # This would typically make a POST request to Databricks jobs API
-        
-        # Mock response for testing
+        # Mock response for testing - replace with actual Databricks API call
         mock_run_id = int(f"{datetime.now().strftime('%Y%m%d%H%M%S')}{workflow.get('job_id', 0) % 1000}")
         response = {
             "run_id": mock_run_id,
@@ -1038,7 +1174,6 @@ def get_db_connection():
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise
 
-# Add trigger_workflows function with enhanced logging (if needed)
 def trigger_workflows(req_body: dict) -> func.HttpResponse:
     """Trigger multiple workflows with enhanced logging"""
     operation_start_time = time.time()
