@@ -762,7 +762,7 @@ def finalize_batch_execution_log(
                 successful_workflows = ?,
                 failed_workflows = ?,
                 skipped_workflows = ?,
-                total_workflows = ?,
+                total_workflows = ?
             WHERE batch_execution_id = ?
         """
         
