@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "name": "Job Failure",
+      "type": "error",
+      "condition": "info_type == 'Error'",
+      "notify_key": "error"
+    },
+    {
+      "name": "Job Success",
+      "type": "success",
+      "condition": "info_type == 'Success'",
+      "notify_key": "success"
+    }
+  ]
+}
