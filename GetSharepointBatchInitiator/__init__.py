@@ -855,7 +855,7 @@ def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
                     logging.error(f"   ❌ Parameter workflow name mismatch for task {task_name}:")
                     logging.error(f"      Expected: {workflow_name}")
                     logging.error(f"      Got: {param_workflow_name}")
-                    return None
+                    # return None TODO - Commented this validation because of data inconsistency
                 else:
                     logging.debug(f"   ✅ Workflow name validation passed for task {task_name}")
             

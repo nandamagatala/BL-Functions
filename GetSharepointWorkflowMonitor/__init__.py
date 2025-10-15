@@ -178,7 +178,6 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
         completed_count = 0
         failed_count = 0
         running_count = 0
-        retry_scheduled_count = 0
 
         # Monitor each workflow
         for workflow_index, workflow_info in enumerate(running_workflows, 1):
@@ -284,10 +283,6 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                     else:
                         failed_count += 1
                         logging.error(f"❌ Workflow {workflow_name} failed")
-                        # Check if retry was scheduled
-                        if status_result.get('retry_scheduled', False):
-                            retry_scheduled_count += 1
-                            logging.info(f"🔄 Retry scheduled for workflow {workflow_name}")
                 else:
                     running_count += 1
                     logging.info(f"🔄 Workflow {workflow_name} still running")
@@ -326,7 +321,6 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
         logging.info(f"   ✅ Completed: {completed_count}")
         logging.info(f"   ❌ Failed: {failed_count}")
         logging.info(f"   🔄 Running: {running_count}")
-        logging.info(f"   🔁 Retry scheduled: {retry_scheduled_count}")
         logging.info(f"   🏁 Layer complete: {layer_complete}")
         logging.info(f"   🎯 Layer success: {layer_success}")
         logging.info(f"   ⏭️  Continue monitoring: {should_continue_monitoring}")
@@ -345,7 +339,6 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                 "completed_count": completed_count,
                 "failed_count": failed_count,
                 "running_count": running_count,
-                "retry_scheduled_count": retry_scheduled_count,
                 "success_rate": completed_count / len(running_workflows) if running_workflows else 0,
                 "monitoring_timestamp": datetime.now().isoformat()
             },
@@ -808,21 +801,6 @@ def check_single_workflow_status(
                     error_message=error_message
                 )
                 
-                """
-                # Handle retry logic
-                if is_retriable:
-                    retry_scheduled = handle_workflow_retry(
-                        workflow_execution_id=workflow_execution_id,  # Use UUID for database
-                        workflow_name=workflow_name,
-                        error_message=error_message,
-                        databricks_error_code=databricks_error_code
-                    )
-                    result['retry_scheduled'] = retry_scheduled
-                    logging.info(f"   🔄 Retry scheduled: {retry_scheduled}")
-                else:
-                    result['batch_should_fail'] = True
-                    logging.error(f"   ⚠️  Non-retriable error - batch should fail")
-                """
         return result
 
     except Exception as e:
@@ -1099,96 +1077,6 @@ def extract_error_code(status_response: dict) -> str:
         logging.error(f"❌ Error extracting error code: {str(e)}")
         return 'UNKNOWN_ERROR'
 
-def handle_workflow_retry(
-    workflow_execution_id: str,  # 🔧 FIXED: UUID for database operations  
-    workflow_name: str,
-    error_message: str,
-    databricks_error_code: str
-) -> bool:
-    """
-    🔧 FIXED: Handle workflow retry using workflow_execution_id (UUID)
-    """
-    try:
-        logging.info(f"🔄 HANDLING WORKFLOW RETRY")
-        logging.info(f"   🆔 Workflow execution ID (UUID): {workflow_execution_id}")
-        logging.info(f"   📝 Workflow name: {workflow_name}")
-        
-        query = """
-            SELECT retry_count 
-            FROM beliv_prd.synexis.workflow_execution_log 
-            WHERE workflow_execution_id = ?
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(query, (workflow_execution_id,))
-                result = cursor.fetchone()
-                
-                current_retry_count = result[0] if result and result[0] else 0
-                max_retries = 3
-                
-                logging.info(f"   📊 Current retry count: {current_retry_count}")
-                logging.info(f"   📊 Max retries: {max_retries}")
-                
-                if current_retry_count < max_retries:
-                    schedule_workflow_retry(
-                        workflow_execution_id=workflow_execution_id,  # Use UUID
-                        retry_count=current_retry_count + 1,
-                        error_message=error_message,
-                        databricks_error_code=databricks_error_code
-                    )
-                    logging.info(f"   ✅ Retry scheduled (attempt {current_retry_count + 1})")
-                    return True
-                else:
-                    logging.warning(f"   ⚠️  Max retries exceeded")
-                    return False
-                    
-    except Exception as e:
-        logging.error(f"❌ Error handling workflow retry: {str(e)}")
-        return False
-
-def schedule_workflow_retry(
-    workflow_execution_id: str,  # 🔧 FIXED: UUID for database operations
-    retry_count: int,
-    error_message: str,
-    databricks_error_code: str
-) -> None:
-    """
-    🔧 FIXED: Schedule workflow retry using workflow_execution_id (UUID)
-    """
-    try:
-        logging.info(f"📅 SCHEDULING WORKFLOW RETRY")
-        logging.info(f"   🆔 Workflow execution ID (UUID): {workflow_execution_id}")
-        logging.info(f"   🔢 Retry count: {retry_count}")
-        
-        update_query = """
-            UPDATE beliv_prd.synexis.workflow_execution_log 
-            SET 
-                retry_count = ?,
-                status = 'Retry_Scheduled',
-                error_message = ?,
-                databricks_error_code = ?,
-                last_updated_at = ?
-            WHERE workflow_execution_id = ?
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(update_query, (
-                    retry_count,
-                    error_message,
-                    databricks_error_code,
-                    datetime.now(),
-                    workflow_execution_id  # 🔧 FIXED: Use UUID for database query
-                ))
-                conn.commit()
-                
-        logging.info(f"   ✅ Retry scheduled successfully")
-        
-    except Exception as e:
-        logging.error(f"❌ Failed to schedule workflow retry: {str(e)}")
-        logging.error(f"🔍 Full error traceback: {traceback.format_exc()}")
-        raise
 
 def get_db_connection():
     """Get database connection with basic logging"""
