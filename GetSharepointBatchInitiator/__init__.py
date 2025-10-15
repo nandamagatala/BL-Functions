@@ -390,6 +390,11 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
             batch_config=batch_config
         )
 
+        # wait for 5 seconds to ensure DB consistency
+        time.sleep(5)
+        
+        workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
+
         # Enhanced response formatting for Logic App consumption
         operation_time = time.time() - operation_start_time
         
@@ -398,8 +403,8 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
                 "status": "success",
                 "workflow_name": workflow_name,
                 "databricks_run_id": result['run_id'],
-                "workflow_execution_id": str(result['run_id']),
-                "job_id": workflow.get('job_id'),
+                "workflow_execution_id": workflow_execution_id,
+                "job_id": result['run_id'],
                 "trigger_time": datetime.now().isoformat(),
                 "batch_execution_id": batch_execution_id,
                 "layer": layer,
@@ -548,6 +553,47 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
             "error": str(e),
             "processing_time": processing_time
         }
+
+
+
+def get_workflow_execution_id(batch_execution_id, workflow_name) -> str:
+    try:
+        logging.info(f"📋 RETRIEVING WORKFLOW EXECUTION ID")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   📝 Workflow Name: {workflow_name}")
+
+        query = """
+            SELECT 
+                workflow_execution_id
+            FROM beliv_prd.synexis.workflow_execution_log
+            WHERE batch_execution_id = ? AND workflow_name = ?
+        """
+        
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (batch_execution_id, workflow_name))
+                query_time = time.time() - query_start_time
+                row = cursor.fetchone()
+
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                
+                if not row:
+                    logging.warning(f"⚠️  No workflow execution found for batch_execution_id: {batch_execution_id}, workflow_name: {workflow_name}")
+                    return None
+                
+                workflow_execution_id = row[0]
+                return workflow_execution_id
+                
+    except Exception as e:
+        config_time = time.time() - config_start_time
+        logging.error(f"❌ Error retrieving batch configuration: {str(e)}")
+        logging.error(f"   📊 Failed after {config_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return None
+
+
 
 def get_batch_config(batch_id: str) -> Optional[Dict]:
     """Get batch configuration from database"""
@@ -888,96 +934,46 @@ def record_workflow_execution(
     dependency_check_summary: Optional[str] = None
 ) -> None:
     """
-    Record or update workflow execution status in database.
-    If run_id exists, update the record; otherwise, insert new record.
+    Update workflow execution status in database.
+    Only updates existing records; never inserts new records.
     """
     db_operation_start_time = time.time()
     
     try:
-        logging.info("📝 RECORDING WORKFLOW EXECUTION")
+        logging.info("📝 UPDATING WORKFLOW EXECUTION RECORD")
         logging.info(f"   📝 Workflow: {workflow_name}")
         logging.info(f"   🆔 Run ID: {run_id}")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   📊 Status: {status}")
         
-        # First, check if the record exists
-        check_query = """
-            SELECT workflow_execution_id 
-            FROM beliv_prd.synexis.workflow_execution_log 
-            WHERE workflow_execution_id = ?
+        # Update existing record only
+        update_query = """
+            UPDATE beliv_prd.synexis.workflow_execution_log 
+            SET 
+                status = ?,
+                end_time = ?,
+                error_message = ?,
+                is_skipped_due_to_staleness = ?,
+                dependency_check_summary = ?,
+                last_updated_at = ?
+            WHERE workflow_name = ? AND batch_execution_id = ?
         """
         
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                # Check if record exists
-                check_start_time = time.time()
-                cursor.execute(check_query, (str(run_id),))
-                existing_record = cursor.fetchone()
-                check_time = time.time() - check_start_time
-                
-                logging.info(f"⚡ Record existence check completed in {check_time:.3f}s")
-                
-                if existing_record:
-                    # Update existing record
-                    logging.info("📝 UPDATING EXISTING RECORD")
-                    update_query = """
-                        UPDATE beliv_prd.synexis.workflow_execution_log 
-                        SET 
-                            status = ?,
-                            end_time = ?,
-                            error_message = ?,
-                            is_skipped_due_to_staleness = ?,
-                            dependency_check_summary = ?,
-                            last_updated_at = ?
-                        WHERE workflow_execution_id = ?
-                    """
-                    
-                    update_start_time = time.time()
-                    cursor.execute(update_query, (
-                        status,
-                        end_time,
-                        error_message,
-                        is_skipped_due_to_staleness,
-                        dependency_check_summary,
-                        datetime.now(),
-                        str(run_id)
-                    ))
-                    update_time = time.time() - update_start_time
-                    logging.info(f"⚡ Update completed in {update_time:.3f}s")
-                    
-                else:
-                    # Insert new record
-                    logging.info("📝 INSERTING NEW RECORD")
-                    insert_query = """
-                        INSERT INTO beliv_prd.synexis.workflow_execution_log (
-                            workflow_execution_id,
-                            batch_execution_id,
-                            workflow_name,
-                            status,
-                            start_time,
-                            end_time,
-                            dependency_check_summary,
-                            is_skipped_due_to_staleness,
-                            error_message,
-                            last_updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """
-                    
-                    insert_start_time = time.time()
-                    cursor.execute(insert_query, (
-                        str(run_id),  # workflow_execution_id = run_id
-                        batch_execution_id,
-                        workflow_name,
-                        status,
-                        datetime.now() if status == WorkflowStatus.RUNNING.value else None,
-                        end_time,
-                        dependency_check_summary,
-                        is_skipped_due_to_staleness,
-                        error_message,
-                        datetime.now()
-                    ))
-                    insert_time = time.time() - insert_start_time
-                    logging.info(f"⚡ Insert completed in {insert_time:.3f}s")
+                update_start_time = time.time()
+                cursor.execute(update_query, (
+                    status,
+                    end_time,
+                    error_message,
+                    is_skipped_due_to_staleness,
+                    dependency_check_summary,
+                    datetime.now(),
+                    workflow_name,
+                    batch_execution_id
+                ))
+                update_time = time.time() - update_start_time
+                logging.info(f"⚡ Update completed in {update_time:.3f}s")
                 
                 # Commit transaction
                 commit_start_time = time.time()
@@ -990,10 +986,10 @@ def record_workflow_execution(
                 
     except Exception as e:
         db_operation_time = time.time() - db_operation_start_time
-        logging.error(f"❌ Database error recording workflow execution: {str(e)}")
+        logging.error(f"❌ Database error updating workflow execution: {str(e)}")
         logging.error(f"   📊 Operation time: {db_operation_time:.3f}s")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        raise DatabaseError(f"Failed to record workflow execution: {str(e)}")
+        raise DatabaseError(f"Failed to update workflow execution: {str(e)}")
 
 def update_batch_execution_log(
     batch_execution_id: str,
