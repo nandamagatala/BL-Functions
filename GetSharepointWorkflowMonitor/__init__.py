@@ -808,6 +808,7 @@ def check_single_workflow_status(
                     error_message=error_message
                 )
                 
+                """
                 # Handle retry logic
                 if is_retriable:
                     retry_scheduled = handle_workflow_retry(
@@ -821,7 +822,7 @@ def check_single_workflow_status(
                 else:
                     result['batch_should_fail'] = True
                     logging.error(f"   ⚠️  Non-retriable error - batch should fail")
-
+                """
         return result
 
     except Exception as e:
