@@ -533,13 +533,15 @@ def store_databricks_run_id_in_batch_log(
         logging.error(f"❌ Failed to store databricks_run_id in batch log: {str(e)}")
         # Don't raise - this is for tracking purposes, workflow was already triggered
 
-def get_params_from_view(workflow_name: str, environment: str) -> dict:
-    """Get workflow parameters from database view - use existing implementation"""
+def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
+    """Get parameters from database view"""
+    params_start_time = time.time()
+    
     try:
         logging.info(f"📊 RETRIEVING PARAMETERS FROM DATABASE")
         logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🌐 Environment: {environment}")
-        logging.info(f"   📋 Task: All tasks")
+        logging.info(f"   🌐 Environment: {env}")
+        logging.info(f"   📋 Task: {task_name if task_name else 'All tasks'}")
         
         query = """
             SELECT task_name, final_params_map
@@ -547,41 +549,69 @@ def get_params_from_view(workflow_name: str, environment: str) -> dict:
             WHERE workflow_name = ? AND env = ?
         """
         
-        params_map = {}
-        
+        if task_name:
+            query += " AND task_name = ?"
+            params = (workflow_name, env, task_name)
+        else:
+            params = (workflow_name, env)
+
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                query_start = time.time()
-                cursor.execute(query, (workflow_name, environment))
-                results = cursor.fetchall()
-                query_time = time.time() - query_start
-                
+                query_start_time = time.time()
+                cursor.execute(query, params)
+                query_time = time.time() - query_start_time
+                rows = cursor.fetchall()
+
                 logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-                logging.info(f"   📊 Found {len(results)} parameter sets")
-                
-                for task_name, final_params_map in results:
-                    logging.info(f"   📋 Processing task {task_name}, params type: {type(final_params_map)}")
+                logging.info(f"   📊 Found {len(rows)} parameter sets")
+
+                if not rows:
+                    params_time = time.time() - params_start_time
+                    logging.warning(f"⚠️  No parameters found for workflow {workflow_name} in environment {env}")
+                    return None
+
+                # Convert the results properly
+                result = {}
+                for row in rows:
+                    task_name_db = row[0]
+                    final_params_raw = row[1]  # This is a list of tuples
                     
-                    if isinstance(final_params_map, dict):
-                        params_map[task_name] = final_params_map
-                        logging.info(f"      ✅ Converted params for task {task_name}: {len(final_params_map)} parameters")
-                    elif isinstance(final_params_map, str):
-                        try:
-                            parsed_params = json.loads(final_params_map)
-                            params_map[task_name] = parsed_params
-                            logging.info(f"      ✅ Parsed JSON params for task {task_name}: {len(parsed_params)} parameters")
-                        except json.JSONDecodeError:
-                            logging.error(f"      ❌ Failed to parse JSON params for task {task_name}")
+                    logging.info(f"   📋 Processing task {task_name_db}, params type: {type(final_params_raw)}")
+                    
+                    # Convert list of tuples to dictionary
+                    if isinstance(final_params_raw, list):
+                        params_dict = {}
+                        for item in final_params_raw:
+                            if isinstance(item, tuple) and len(item) == 2:
+                                # It's a (key, value) tuple
+                                key, value = item
+                                params_dict[str(key)] = str(value)
+                            elif isinstance(item, dict):
+                                # It's already a dict, merge it
+                                params_dict.update(item)
+                        result[task_name_db] = params_dict
+                    elif isinstance(final_params_raw, dict):
+                        # Already a dictionary
+                        result[task_name_db] = final_params_raw
                     else:
-                        logging.warning(f"      ⚠️  Unexpected params type for task {task_name}: {type(final_params_map)}")
-        
-        logging.info(f"✅ Retrieved parameters for {len(params_map)} tasks")
-        logging.info(f"⚡ Total retrieval time: {time.time() - query_start:.3f}s")
-        return params_map
-        
+                        # Unknown format, set empty dict
+                        logging.warning(f"      ⚠️  Unknown parameter format for task {task_name_db}: {type(final_params_raw)}")
+                        result[task_name_db] = {}
+                    
+                    logging.info(f"      ✅ Converted params for task {task_name_db}: {len(result[task_name_db])} parameters")
+                
+                params_time = time.time() - params_start_time
+                logging.info(f"✅ Retrieved parameters for {len(result)} tasks")
+                logging.info(f"⚡ Total retrieval time: {params_time:.3f}s")
+                return result
+                
     except Exception as e:
-        logging.error(f"❌ Error getting parameters: {str(e)}")
-        return {}
+        params_time = time.time() - params_start_time
+        logging.error(f"❌ Database error getting parameters for workflow {workflow_name}: {str(e)}")
+        logging.error(f"   📊 Failed after {params_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return None
+
 
 def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
     """Validate workflow parameters - use existing implementation"""
