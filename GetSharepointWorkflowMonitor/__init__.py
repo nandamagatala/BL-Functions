@@ -806,7 +806,6 @@ def check_single_workflow_status(
                     status=status,
                     end_time=end_time,
                     error_message=error_message,
-                    databricks_error_code=databricks_error_code,
                     is_retriable_error=is_retriable
                 )
                 
@@ -999,7 +998,6 @@ def update_workflow_status(
     status: str,
     end_time: datetime,
     error_message: str = None,
-    databricks_error_code: str = None,
     is_retriable_error: bool = None
 ) -> None:
     """
@@ -1019,7 +1017,6 @@ def update_workflow_status(
                 status = ?,
                 end_time = ?,
                 error_message = ?,
-                databricks_error_code = ?,
                 is_retriable_error = ?,
                 last_updated_at = ?
             WHERE workflow_execution_id = ?
@@ -1031,7 +1028,6 @@ def update_workflow_status(
                     status,
                     end_time,
                     error_message,
-                    databricks_error_code,
                     is_retriable_error,
                     datetime.now(),
                     workflow_execution_id  # 🔧 FIXED: Use UUID for database query
