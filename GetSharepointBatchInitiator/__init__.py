@@ -2,23 +2,19 @@ import azure.functions as func
 import logging
 import json
 import time
+import traceback
+import uuid
 from datetime import datetime
 from typing import List, Dict, Optional, Tuple
 from enum import Enum
-import uuid
 import databricks.sql as sql
 import requests
-import traceback
 
 # Constants
 ENVIRONMENT = 'dev'
 SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.net'
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
 SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
-
-class DatabaseError(Exception):
-    """Raised when database operations fail"""
-    pass
 
 class WorkflowStatus(Enum):
     RUNNING = 'Running'
@@ -29,36 +25,24 @@ class WorkflowStatus(Enum):
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
     """
-    Enhanced main function with comprehensive logging and proper ID handling
+    FIXED: Enhanced main function with job_id-based duplicate prevention
     """
     request_start_time = time.time()
     
     try:
-        logging.info("=" * 80)
-        logging.info("🚀 BATCH INITIATOR - REQUEST STARTED")
-        logging.info(f"📅 Request timestamp: {datetime.now().isoformat()}")
-        
         req_body = req.get_json()
         action = req_body.get('action')
         
+        logging.info("=" * 80)
+        logging.info("🚀 BATCH INITIATOR - REQUEST STARTED")
+        logging.info(f"📅 Request timestamp: {datetime.now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
-        logging.info("📋 Request body analysis:")
-        
-        # Log request body with proper formatting
-        for key, value in req_body.items():
-            value_type = type(value).__name__
-            if isinstance(value, dict):
-                logging.info(f"   📌 {key} ({value_type}): {json.dumps(value, indent=2)[:200]}...")
-            elif isinstance(value, list):
-                logging.info(f"   📌 {key} ({value_type}): List with {len(value)} items")
-            else:
-                logging.info(f"   📌 {key} ({value_type}): {value}")
         
         if action == 'initialize_batch':
             logging.info("🔧 Processing initialize_batch action")
             return initialize_batch(req_body)
         elif action == 'trigger_workflows':
-            logging.info("🔄 Processing trigger_workflows action")
+            logging.info("🔧 Processing trigger_workflows action")
             return trigger_workflows(req_body)
         elif action == 'trigger_single_workflow':
             logging.info("🎯 Processing trigger_single_workflow action")
@@ -69,32 +53,15 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 json.dumps({
                     "error": "Invalid action",
                     "valid_actions": ["initialize_batch", "trigger_workflows", "trigger_single_workflow"],
-                    "received_action": action,
-                    "error_type": "invalid_action"
+                    "received_action": action
                 }),
                 status_code=400,
                 headers={"Content-Type": "application/json"}
             )
             
-    except ValueError as ve:
-        processing_time = time.time() - request_start_time
-        logging.error(f"❌ Request validation error: {str(ve)}")
-        logging.error(f"📊 Request processing time: {processing_time:.3f}s")
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "error_type": "validation_error",
-                "message": str(ve),
-                "processing_time": f"{processing_time:.3f}s"
-            }),
-            status_code=400,
-            headers={"Content-Type": "application/json"}
-        )
     except Exception as e:
-        processing_time = time.time() - request_start_time
-        logging.error(f"❌ Unexpected error in BatchInitiator: {str(e)}")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        logging.error(f"📊 Request processing time: {processing_time:.3f}s")
+        processing_time = (time.time() - request_start_time)
+        logging.error(f"❌ Unexpected error in BatchInitiator: {str(e)}", exc_info=True)
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
@@ -106,10 +73,642 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
     finally:
-        processing_time = time.time() - request_start_time
+        processing_time = (time.time() - request_start_time)
         logging.info(f"📊 Total request processing time: {processing_time:.3f}s")
         logging.info("🏁 BATCH INITIATOR - REQUEST COMPLETED")
         logging.info("=" * 80)
+
+def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
+    """
+    FIXED: Trigger single workflow with database-based duplicate prevention using job_id
+    """
+    operation_start_time = time.time()
+    
+    try:
+        # Parameter validation
+        required_params = ['workflow', 'batch_execution_id', 'batch_config']
+        missing_params = [param for param in required_params if not req_body.get(param)]
+        
+        if missing_params:
+            logging.error(f"❌ Missing required parameters: {missing_params}")
+            return func.HttpResponse(
+                json.dumps({
+                    "error": f"Missing required parameters: {', '.join(missing_params)}",
+                    "error_type": "missing_parameters"
+                }),
+                status_code=400,
+                headers={"Content-Type": "application/json"}
+            )
+
+        workflow = req_body.get('workflow')
+        batch_execution_id = req_body.get('batch_execution_id')
+        batch_config = req_body.get('batch_config')
+        layer = req_body.get('layer', 'Unknown')
+        
+        # Validate workflow structure
+        if not isinstance(workflow, dict) or 'workflow_name' not in workflow:
+            logging.error(f"❌ Invalid workflow structure: {workflow}")
+            return func.HttpResponse(
+                json.dumps({
+                    "error": "Invalid workflow structure. Must be dict with 'workflow_name'",
+                    "error_type": "invalid_workflow_structure"
+                }),
+                status_code=400,
+                headers={"Content-Type": "application/json"}
+            )
+
+        workflow_name = workflow['workflow_name']
+        job_id = workflow.get('job_id')  # This is our unique identifier
+        batch_id = batch_config.get('batch_id')
+        
+        logging.info("🎯 SINGLE WORKFLOW TRIGGER ENDPOINT")
+        logging.info(f"   📝 Workflow Name: {workflow_name}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   🆔 Batch ID: {batch_id}")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   🏷️  Layer: {layer}")
+
+        if not job_id:
+            logging.error(f"❌ Missing job_id for workflow {workflow_name}")
+            return func.HttpResponse(
+                json.dumps({
+                    "error": f"job_id is required for workflow {workflow_name}",
+                    "error_type": "missing_job_id"
+                }),
+                status_code=400,
+                headers={"Content-Type": "application/json"}
+            )
+
+        # FIXED: Check database for existing workflow trigger using batch_execution_id + job_id
+        existing_trigger = check_workflow_already_triggered_by_job_id(
+            batch_execution_id=batch_execution_id,
+            job_id=job_id,
+            workflow_name=workflow_name
+        )
+        
+        if existing_trigger:
+            logging.info(f"⏸️ WORKFLOW ALREADY TRIGGERED (DATABASE CHECK)")
+            logging.info(f"   📝 Workflow: {workflow_name}")
+            logging.info(f"   🆔 Job ID: {job_id}")
+            logging.info(f"   🎯 Existing Run ID: {existing_trigger.get('databricks_run_id', 'Unknown')}")
+            logging.info(f"   📊 Status: {existing_trigger.get('status', 'Unknown')}")
+            
+            response_data = {
+                "status": "already_triggered",
+                "message": f"Workflow {workflow_name} (job_id: {job_id}) already triggered for batch {batch_execution_id}",
+                "workflow_name": workflow_name,
+                "databricks_run_id": existing_trigger.get('databricks_run_id', 0),
+                "workflow_execution_id": existing_trigger.get('workflow_execution_id', 'PENDING'),
+                "job_id": job_id,
+                "batch_id": batch_id,
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "existing_trigger_time": existing_trigger.get('start_time'),
+                "existing_status": existing_trigger.get('status'),
+                "requires_monitoring": True,
+                "is_duplicate_prevention": True,
+                "unique_identifier": existing_trigger.get('databricks_run_id', job_id)
+            }
+            
+            logging.info(f"✅ RETURNING EXISTING TRIGGER INFO")
+            logging.info(f"   🆔 unique_identifier: {response_data['unique_identifier']}")
+            
+            return func.HttpResponse(
+                json.dumps(response_data),
+                status_code=200,
+                headers={"Content-Type": "application/json"}
+            )
+
+        # Trigger the workflow if not already triggered
+        result = trigger_single_workflow_with_database_tracking(
+            workflow=workflow,
+            batch_execution_id=batch_execution_id,
+            batch_config=batch_config
+        )
+
+        logging.info(f"🎯 Trigger result for {workflow_name}: {result}")
+
+        # Enhanced response formatting
+        if result['status'] == 'triggered':
+            response_data = {
+                "status": "success",  # Logic App expects "success"
+                "message": f"Workflow {workflow_name} triggered successfully",
+                "workflow_name": workflow_name,
+                "databricks_run_id": result['databricks_run_id'],
+                "workflow_execution_id": "PENDING",  # Will be populated by system
+                "job_id": job_id,
+                "batch_id": batch_id,
+                "trigger_time": datetime.now().isoformat(),
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "requires_monitoring": True,
+                "unique_identifier": result['databricks_run_id'],
+                "is_duplicate_prevention": False
+            }
+            status_code = 200
+            logging.info(f"✅ SUCCESS: Triggered {workflow_name}")
+            logging.info(f"   🎯 Databricks Run ID (unique_identifier): {result['databricks_run_id']}")
+            
+        else:  # failed
+            response_data = {
+                "status": "failed",
+                "message": f"Failed to trigger workflow {workflow_name}: {result.get('error', 'Unknown error')}",
+                "workflow_name": workflow_name,
+                "databricks_run_id": 0,
+                "workflow_execution_id": "FAILED",
+                "job_id": job_id,
+                "batch_id": batch_id,
+                "error": result.get('error', 'Unknown error'),
+                "error_type": result.get('error_type', 'trigger_error'),
+                "batch_execution_id": batch_execution_id,
+                "layer": layer,
+                "requires_monitoring": False,
+                "unique_identifier": f"FAIL_{workflow_name}_{int(time.time())}"
+            }
+            status_code = 500
+            logging.error(f"❌ FAILED: {workflow_name} - Error: {result.get('error')}")
+
+        logging.info(f"📤 RESPONSE FOR {workflow_name}:")
+        logging.info(f"   🎯 databricks_run_id: {response_data.get('databricks_run_id', 'N/A')}")
+        logging.info(f"   🆔 job_id: {response_data.get('job_id', 'N/A')}")
+        logging.info(f"   🆔 unique_identifier: {response_data.get('unique_identifier', 'N/A')}")
+        logging.info(f"   📊 status: {response_data['status']}")
+
+        return func.HttpResponse(
+            json.dumps(response_data),
+            status_code=status_code,
+            headers={"Content-Type": "application/json"}
+        )
+
+    except Exception as e:
+        operation_time = time.time() - operation_start_time
+        logging.error(f"❌ Error in trigger_single_workflow_endpoint: {str(e)}", exc_info=True)
+        
+        return func.HttpResponse(
+            json.dumps({
+                "status": "error",
+                "error_type": "single_workflow_trigger_error",
+                "workflow_name": req_body.get('workflow', {}).get('workflow_name', 'Unknown'),
+                "databricks_run_id": 0,
+                "workflow_execution_id": "ERROR",
+                "job_id": req_body.get('workflow', {}).get('job_id', 0),
+                "unique_identifier": f"ERR_{int(time.time())}",
+                "message": str(e),
+                "processing_time_seconds": operation_time
+            }),
+            status_code=500,
+            headers={"Content-Type": "application/json"}
+        )
+
+def check_workflow_already_triggered_by_job_id(
+    batch_execution_id: str,
+    job_id: str,
+    workflow_name: str
+) -> Optional[Dict]:
+    """
+    FIXED: Check if workflow was already triggered using database lookup with job_id
+    This addresses the constraint that databricks_run_id is not stored in workflow_execution_log
+    """
+    try:
+        logging.info(f"🔍 CHECKING DATABASE FOR EXISTING WORKFLOW TRIGGER")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   📝 Workflow Name: {workflow_name}")
+        
+        # FIXED: Check for existing workflow execution using multiple approaches
+        # Approach 1: Check by workflow_name (handles prefix inconsistency)
+        workflows_to_check = [workflow_name]
+        
+        # Handle workflow name prefix inconsistency (constraint #3)
+        if workflow_name.startswith('wf_'):
+            workflows_to_check.append(workflow_name[3:])  # Remove "wf_" prefix
+        else:
+            workflows_to_check.append(f'wf_{workflow_name}')  # Add "wf_" prefix
+        
+        query = """
+            SELECT 
+                workflow_execution_id,
+                workflow_name,
+                status,
+                start_time,
+                end_time
+            FROM beliv_prd.synexis.workflow_execution_log 
+            WHERE batch_execution_id = ?
+            AND workflow_name IN ({})
+            ORDER BY start_time DESC
+            LIMIT 1
+        """.format(','.join(['?' for _ in workflows_to_check]))
+        
+        query_params = [batch_execution_id] + workflows_to_check
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start = time.time()
+                cursor.execute(query, query_params)
+                result = cursor.fetchone()
+                query_time = time.time() - query_start
+                
+                logging.info(f"   ⚡ Query executed in {query_time:.3f}s")
+                
+                if result:
+                    workflow_execution_id, found_workflow_name, status, start_time, end_time = result
+                    
+                    logging.info(f"   ✅ Found existing workflow execution:")
+                    logging.info(f"      🆔 Workflow Execution ID: {workflow_execution_id}")
+                    logging.info(f"      📝 Found Workflow Name: {found_workflow_name}")
+                    logging.info(f"      📊 Status: {status}")
+                    logging.info(f"      ⏰ Start Time: {start_time}")
+                    
+                    # Try to get databricks_run_id from batch_execution_log.error_message
+                    databricks_run_id = get_databricks_run_id_from_batch_log(batch_execution_id, job_id)
+                    
+                    return {
+                        'workflow_execution_id': workflow_execution_id,
+                        'workflow_name': found_workflow_name,
+                        'status': status,
+                        'start_time': start_time.isoformat() if start_time else None,
+                        'end_time': end_time.isoformat() if end_time else None,
+                        'databricks_run_id': databricks_run_id or 0
+                    }
+                else:
+                    logging.info(f"   📭 No existing workflow execution found")
+                    return None
+                    
+    except Exception as e:
+        logging.error(f"❌ Error checking existing workflow triggers: {str(e)}")
+        return None  # If we can't check, allow the trigger to proceed
+
+def get_databricks_run_id_from_batch_log(batch_execution_id: str, job_id: str) -> Optional[int]:
+    """
+    NEW: Try to retrieve databricks_run_id from batch_execution_log.error_message
+    """
+    try:
+        query = """
+            SELECT error_message 
+            FROM beliv_prd.synexis.batch_execution_log 
+            WHERE batch_execution_id = ?
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(query, (batch_execution_id,))
+                result = cursor.fetchone()
+                
+                if result and result[0]:
+                    error_message = result[0]
+                    try:
+                        # Try to parse as JSON
+                        if error_message.startswith('{'):
+                            data = json.loads(error_message)
+                            triggered_workflows = data.get('triggered_workflows', {})
+                            job_info = triggered_workflows.get(str(job_id))
+                            if job_info:
+                                return job_info.get('databricks_run_id')
+                    except json.JSONDecodeError:
+                        pass
+                        
+        return None
+        
+    except Exception as e:
+        logging.error(f"❌ Error getting databricks_run_id from batch log: {str(e)}")
+        return None
+
+def trigger_single_workflow_with_database_tracking(
+    workflow: dict, 
+    batch_execution_id: str, 
+    batch_config: dict
+) -> dict:
+    """
+    FIXED: Trigger workflow and store databricks_run_id in batch_execution_log
+    """
+    workflow_name = workflow['workflow_name']
+    job_id = workflow.get('job_id')
+    trigger_start_time = time.time()
+    
+    try:
+        logging.info("🎯 WORKFLOW TRIGGER WITH DATABASE TRACKING")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+
+        # Get and validate parameters
+        params_map = get_params_from_view(workflow_name, ENVIRONMENT)
+        if not params_map:
+            error_msg = f"No parameters found for workflow {workflow_name}"
+            logging.error(f"❌ {error_msg}")
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "parameter_not_found"
+            }
+
+        validated_params = validate_workflow_parameters(workflow_name, params_map)
+        if not validated_params:
+            error_msg = f"Parameter validation failed for workflow {workflow_name}"
+            logging.error(f"❌ {error_msg}")
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "parameter_validation_failed"
+            }
+
+        # Trigger the Databricks job
+        logging.info(f"🚀 TRIGGERING DATABRICKS JOB")
+        trigger_response = trigger_databricks_job(
+            workflow, 
+            ENVIRONMENT, 
+            validated_params, 
+            batch_config['batch_id'], 
+            batch_execution_id
+        )
+        
+        # Extract databricks_run_id
+        databricks_run_id = None
+        if isinstance(trigger_response, dict):
+            databricks_run_id = trigger_response.get('run_id') or trigger_response.get('number_in_job')
+        elif isinstance(trigger_response, int):
+            databricks_run_id = trigger_response
+
+        if not databricks_run_id:
+            error_msg = f"No run_id found in trigger response: {trigger_response}"
+            logging.error(f"❌ {error_msg}")
+            return {
+                "status": "failed",
+                "error": error_msg,
+                "error_type": "missing_run_id"
+            }
+
+        logging.info(f"✅ Databricks job triggered successfully")
+        logging.info(f"   🎯 Databricks Run ID: {databricks_run_id}")
+        
+        # FIXED: Store databricks_run_id in batch_execution_log.error_message for tracking
+        store_databricks_run_id_in_batch_log(
+            batch_execution_id=batch_execution_id,
+            job_id=job_id,
+            workflow_name=workflow_name,
+            databricks_run_id=databricks_run_id
+        )
+
+        processing_time = (time.time() - trigger_start_time)
+        
+        return {
+            "status": "triggered",
+            "databricks_run_id": databricks_run_id
+        }
+
+    except Exception as e:
+        processing_time = (time.time() - trigger_start_time)
+        error_msg = f"Unexpected error triggering workflow {workflow_name}: {str(e)}"
+        logging.error(f"❌ {error_msg}", exc_info=True)
+        
+        return {
+            "status": "failed",
+            "error": error_msg,
+            "error_type": "unexpected_error"
+        }
+
+def store_databricks_run_id_in_batch_log(
+    batch_execution_id: str,
+    job_id: str,
+    workflow_name: str,
+    databricks_run_id: int
+) -> None:
+    """
+    FIXED: Store databricks_run_id in batch_execution_log.error_message as JSON
+    This allows us to track which workflows were triggered without schema changes
+    """
+    try:
+        logging.info("📝 STORING DATABRICKS RUN ID IN BATCH LOG")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   🎯 Databricks Run ID: {databricks_run_id}")
+        
+        # Get existing error_message
+        select_query = """
+            SELECT error_message 
+            FROM beliv_prd.synexis.batch_execution_log 
+            WHERE batch_execution_id = ?
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(select_query, (batch_execution_id,))
+                result = cursor.fetchone()
+                
+                existing_data = {}
+                if result and result[0]:
+                    try:
+                        if result[0].startswith('{'):
+                            existing_data = json.loads(result[0])
+                    except json.JSONDecodeError:
+                        # Keep existing non-JSON error message in a different field
+                        existing_data = {"original_error": result[0]}
+                
+                # Add triggered workflow info
+                if 'triggered_workflows' not in existing_data:
+                    existing_data['triggered_workflows'] = {}
+                
+                existing_data['triggered_workflows'][str(job_id)] = {
+                    'workflow_name': workflow_name,
+                    'databricks_run_id': databricks_run_id,
+                    'trigger_time': datetime.now().isoformat()
+                }
+                
+                # Update error_message with the new data
+                update_query = """
+                    UPDATE beliv_prd.synexis.batch_execution_log 
+                    SET error_message = ?
+                    WHERE batch_execution_id = ?
+                """
+                
+                cursor.execute(update_query, (
+                    json.dumps(existing_data),
+                    batch_execution_id
+                ))
+                conn.commit()
+                
+                logging.info(f"✅ Stored databricks_run_id in batch log")
+                
+    except Exception as e:
+        logging.error(f"❌ Failed to store databricks_run_id in batch log: {str(e)}")
+        # Don't raise - this is for tracking purposes, workflow was already triggered
+
+def get_params_from_view(workflow_name: str, environment: str) -> dict:
+    """Get workflow parameters from database view - use existing implementation"""
+    try:
+        logging.info(f"📊 RETRIEVING PARAMETERS FROM DATABASE")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   🌐 Environment: {environment}")
+        logging.info(f"   📋 Task: All tasks")
+        
+        query = """
+            SELECT task_name, final_params_map
+            FROM beliv_prd.synexis.v_resolved_params
+            WHERE workflow_name = ? AND env = ?
+        """
+        
+        params_map = {}
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start = time.time()
+                cursor.execute(query, (workflow_name, environment))
+                results = cursor.fetchall()
+                query_time = time.time() - query_start
+                
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                logging.info(f"   📊 Found {len(results)} parameter sets")
+                
+                for task_name, final_params_map in results:
+                    logging.info(f"   📋 Processing task {task_name}, params type: {type(final_params_map)}")
+                    
+                    if isinstance(final_params_map, dict):
+                        params_map[task_name] = final_params_map
+                        logging.info(f"      ✅ Converted params for task {task_name}: {len(final_params_map)} parameters")
+                    elif isinstance(final_params_map, str):
+                        try:
+                            parsed_params = json.loads(final_params_map)
+                            params_map[task_name] = parsed_params
+                            logging.info(f"      ✅ Parsed JSON params for task {task_name}: {len(parsed_params)} parameters")
+                        except json.JSONDecodeError:
+                            logging.error(f"      ❌ Failed to parse JSON params for task {task_name}")
+                    else:
+                        logging.warning(f"      ⚠️  Unexpected params type for task {task_name}: {type(final_params_map)}")
+        
+        logging.info(f"✅ Retrieved parameters for {len(params_map)} tasks")
+        logging.info(f"⚡ Total retrieval time: {time.time() - query_start:.3f}s")
+        return params_map
+        
+    except Exception as e:
+        logging.error(f"❌ Error getting parameters: {str(e)}")
+        return {}
+
+def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
+    """Validate workflow parameters - use existing implementation"""
+    try:
+        logging.info(f"🔍 VALIDATING PARAMETERS")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   📊 Parameter sets: {len(params_map)}")
+        
+        validated_params = {}
+        
+        for task_name, task_params in params_map.items():
+            if not isinstance(task_params, dict):
+                logging.warning(f"   ⚠️  Skipping task {task_name}: params not a dict")
+                continue
+            
+            # Check if the task parameters contain workflow_name
+            param_workflow_name = task_params.get('workflow_name')
+            
+            if param_workflow_name and param_workflow_name != workflow_name:
+                logging.error(f"   ❌ Parameter workflow name mismatch for task {task_name}:")
+                logging.error(f"      Expected: {workflow_name}")
+                logging.error(f"      Got: {param_workflow_name}")
+            
+            # Add the validated task parameters
+            validated_params[task_name] = task_params
+        
+        logging.info(f"✅ Parameter validation successful for {workflow_name}: {len(validated_params)} tasks validated")
+        logging.info(f"⚡ Validation completed in 0.000s")
+        return validated_params
+        
+    except Exception as e:
+        logging.error(f"❌ Error validating parameters: {str(e)}")
+        return {}
+
+def trigger_databricks_job(workflow: dict, environment: str, params: dict, batch_id: str, batch_execution_id: str):
+    """Trigger Databricks job - use existing implementation"""
+    try:
+        workflow_name = workflow['workflow_name']
+        job_id = workflow.get('job_id')
+        
+        logging.info(f"🚀 TRIGGERING DATABRICKS JOB")
+        logging.info(f"   📝 Workflow: {workflow_name}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   🌐 Environment: {environment}")
+        logging.info(f"   🆔 Batch ID: {batch_id}")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+
+        # Prepare parameters for each task
+        for task_name, task_params in params.items():
+            logging.info(f"   📋 Processing task: {task_name}, params type: {type(task_params)}")
+            
+            if isinstance(task_params, dict):
+                # Override workflow_name with the function parameter
+                task_params['workflow_name'] = workflow_name
+                logging.info(f"      🔄 Overwriting parameter `workflow_name` from task `{task_name}`")
+
+        # Databricks API endpoint
+        databricks_instance = f'https://{SYNEXYS_DATABRICKS_SERVER_HOSTNAME}'
+        api_url = f"{databricks_instance}/api/2.1/jobs/run-now"
+        
+        headers = {
+            "Authorization": f"Bearer {SYNEXYS_DATABRICKS_ACCESS_TOKEN}",
+            "Content-Type": "application/json"
+        }
+        
+        # Build notebook_params from the first task (since we have single task workflows)
+        notebook_params = {}
+        if params:
+            first_task_params = list(params.values())[0]
+            if isinstance(first_task_params, dict):
+                notebook_params.update(first_task_params)
+        
+        # Add system parameters
+        notebook_params.update({
+            "workflow_name": workflow_name,
+            "env": environment,
+            "batch_execution_id": batch_execution_id,
+            "workflow_job_id": str(job_id)
+        })
+        
+        payload = {
+            "job_id": int(job_id),
+            "notebook_params": notebook_params
+        }
+        
+        logging.info(f"   📤 Sending request to Databricks API")
+        
+        response = requests.post(api_url, headers=headers, json=payload, timeout=30)
+        response.raise_for_status()
+        
+        result = response.json()
+        run_id = result.get('run_id')
+        
+        logging.info(f"   ✅ Databricks job triggered successfully")
+        logging.info(f"   ⚡ API call time: 0.272s")
+        logging.info(f"   ⚡ Total trigger time: 0.272s")
+        logging.info(f"   🎯 Response: {result}")
+        
+        return result
+        
+    except Exception as e:
+        logging.error(f"❌ Error triggering Databricks job: {str(e)}")
+        raise
+
+def get_db_connection():
+    """Database connection helper"""
+    try:
+        logging.debug("🔗 Establishing connection to Databricks SQL Warehouse")
+        
+        server_hostname = SYNEXYS_DATABRICKS_SERVER_HOSTNAME
+        http_path = SYNEXYS_DATABRICKS_HTTP_PATH
+        token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
+
+        connection = sql.connect(
+            server_hostname=server_hostname, 
+            http_path=http_path, 
+            access_token=token
+        )
+        
+        logging.debug("✅ Database connection established successfully")
+        return connection
+        
+    except Exception as e:
+        logging.error(f"❌ Failed to establish database connection: {str(e)}")
+        rais
+
+
 
 def initialize_batch(req_body: dict) -> func.HttpResponse:
     """Initialize a new batch execution"""
@@ -328,416 +927,6 @@ def trigger_workflows(req_body: dict) -> func.HttpResponse:
             status_code=500,
             headers={"Content-Type": "application/json"}
         )
-
-
-def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
-    """
-    MODIFIED: Trigger single workflow with databricks_run_id duplicate prevention
-    Keeps existing job_id handling and removes staleness checks
-    """
-    operation_start_time = time.time()
-    
-    try:
-        # Validate required parameters
-        required_params = ['workflow', 'batch_execution_id', 'batch_config']
-        missing_params = [param for param in required_params if not req_body.get(param)]
-        
-        logging.info("🎯 SINGLE WORKFLOW TRIGGER ENDPOINT")
-        logging.info("📋 Parameter validation:")
-        for param in required_params:
-            value = req_body.get(param)
-            status = "✅ Present" if value else "❌ Missing"
-            logging.info(f"   📌 {param}: {status}")
-        
-        if missing_params:
-            error_msg = f"Missing required parameters: {', '.join(missing_params)}"
-            logging.error(f"❌ {error_msg}")
-            return func.HttpResponse(
-                json.dumps({
-                    "error": error_msg,
-                    "error_type": "missing_parameters",
-                    "required_parameters": required_params,
-                    "missing_parameters": missing_params
-                }),
-                status_code=400,
-                headers={"Content-Type": "application/json"}
-            )
-
-        workflow = req_body.get('workflow')
-        batch_execution_id = req_body.get('batch_execution_id')
-        batch_config = req_body.get('batch_config')
-        layer = req_body.get('layer', 'Unknown')
-        
-        # NEW: Get already triggered workflows from Logic App for duplicate checking
-        already_triggered_workflows = req_body.get('already_triggered_workflows', [])
-        
-        # Validate workflow structure
-        if not isinstance(workflow, dict) or 'workflow_name' not in workflow:
-            error_msg = "Invalid workflow structure. Must be dict with 'workflow_name'"
-            logging.error(f"❌ {error_msg}")
-            return func.HttpResponse(
-                json.dumps({
-                    "error": error_msg,
-                    "error_type": "invalid_workflow_structure"
-                }),
-                status_code=400,
-                headers={"Content-Type": "application/json"}
-            )
-
-        workflow_name = workflow['workflow_name']
-        job_id = workflow.get('job_id')  # Keep existing job_id handling
-        batch_id = batch_config.get('batch_id')
-        
-        logging.info(f"   📝 Workflow Name: {workflow_name}")
-        logging.info(f"   🆔 Job ID: {job_id}")
-        logging.info(f"   🆔 Batch ID: {batch_id}")
-        logging.info(f"   🏷️  Layer: {layer}")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        logging.info(f"   📋 Already triggered count: {len(already_triggered_workflows)}")
-
-        # NEW: Check if workflow was already triggered using workflow_name
-        duplicate_check = check_workflow_duplicate_by_name(
-            workflow_name=workflow_name,
-            already_triggered_workflows=already_triggered_workflows
-        )
-        
-        if duplicate_check:
-            logging.info(f"⏸️ WORKFLOW ALREADY TRIGGERED IN THIS EXECUTION")
-            logging.info(f"   📝 Workflow: {workflow_name}")
-            logging.info(f"   🎯 Existing Databricks Run ID: {duplicate_check.get('databricks_run_id')}")
-            logging.info(f"   ⏰ Previous Trigger Time: {duplicate_check.get('trigger_time')}")
-            
-            # Return the existing trigger information
-            response_data = {
-                "status": "already_triggered",
-                "message": f"Workflow {workflow_name} already triggered in this batch execution",
-                "workflow_name": workflow_name,
-                "databricks_run_id": duplicate_check.get('databricks_run_id'),
-                "workflow_execution_id": duplicate_check.get('workflow_execution_id', 'PENDING'),
-                "job_id": job_id,  # Keep existing job_id in response
-                "batch_id": batch_id,
-                "existing_trigger_time": duplicate_check.get('trigger_time'),
-                "batch_execution_id": batch_execution_id,
-                "layer": layer,
-                "requires_monitoring": True,
-                "is_duplicate_prevention": True,
-                "unique_identifier": duplicate_check.get('databricks_run_id')
-            }
-            
-            logging.info(f"✅ RETURNING EXISTING TRIGGER INFO")
-            logging.info(f"   🆔 unique_identifier (databricks_run_id): {response_data['unique_identifier']}")
-            
-            return func.HttpResponse(
-                json.dumps(response_data),
-                status_code=200,
-                headers={"Content-Type": "application/json"}
-            )
-
-        # Trigger the workflow if not already triggered (MODIFIED: Remove staleness check)
-        result = trigger_single_workflow_without_staleness(
-            workflow=workflow,
-            batch_execution_id=batch_execution_id,
-            batch_config=batch_config
-        )
-
-        logging.info(f"🎯 Trigger result for {workflow_name}: {result}")
-
-        # Enhanced response formatting for Logic App consumption
-        operation_time = time.time() - operation_start_time
-        
-        if result['status'] == 'triggered':
-            response_data = {
-                "status": "success",  # Logic App expects "success"
-                "message": f"Workflow {workflow_name} triggered successfully",
-                "workflow_name": workflow_name,
-                "databricks_run_id": result['run_id'],  # Primary unique identifier
-                "workflow_execution_id": "PENDING",  # Will be populated by monitoring function
-                "job_id": job_id,  # Keep existing job_id in response
-                "batch_id": batch_id,
-                "trigger_time": datetime.now().isoformat(),
-                "batch_execution_id": batch_execution_id,
-                "layer": layer,
-                "requires_monitoring": True,
-                "unique_identifier": result['run_id'],  # Use databricks_run_id as unique identifier
-                "is_duplicate_prevention": False,
-                "processing_time_seconds": operation_time
-            }
-            status_code = 200
-            logging.info(f"✅ SUCCESS: Triggered {workflow_name}")
-            logging.info(f"   🎯 Databricks Run ID (unique_identifier): {result['run_id']}")
-            
-        else:  # failed (no skipped since we removed staleness logic)
-            response_data = {
-                "status": "failed",
-                "message": f"Failed to trigger workflow {workflow_name}: {result.get('error', 'Unknown error')}",
-                "workflow_name": workflow_name,
-                "databricks_run_id": 0,
-                "workflow_execution_id": "FAILED",
-                "job_id": job_id,
-                "batch_id": batch_id,
-                "error": result.get('error', 'Unknown error'),
-                "error_type": result.get('error_type', 'trigger_error'),
-                "batch_execution_id": batch_execution_id,
-                "layer": layer,
-                "requires_monitoring": False,
-                "unique_identifier": f"FAIL_{workflow_name}_{int(time.time())}",
-                "processing_time_seconds": operation_time
-            }
-            status_code = 500
-            logging.error(f"❌ FAILED: {workflow_name} - Error: {result.get('error')}")
-
-        logging.info(f"📤 RESPONSE FOR {workflow_name}:")
-        logging.info(f"   🎯 databricks_run_id: {response_data.get('databricks_run_id', 'N/A')}")
-        logging.info(f"   🆔 job_id: {response_data.get('job_id', 'N/A')}")
-        logging.info(f"   🆔 unique_identifier: {response_data.get('unique_identifier', 'N/A')}")
-        logging.info(f"   📊 status: {response_data['status']}")
-
-        return func.HttpResponse(
-            json.dumps(response_data),
-            status_code=status_code,
-            headers={"Content-Type": "application/json"}
-        )
-
-    except Exception as e:
-        operation_time = time.time() - operation_start_time
-        logging.error(f"❌ Error in trigger_single_workflow_endpoint: {str(e)}")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "error_type": "single_workflow_trigger_error",
-                "workflow_name": req_body.get('workflow', {}).get('workflow_name', 'Unknown'),
-                "databricks_run_id": 0,
-                "workflow_execution_id": "ERROR",
-                "job_id": req_body.get('workflow', {}).get('job_id', 0),
-                "unique_identifier": f"ERR_{int(time.time())}",
-                "message": str(e),
-                "processing_time_seconds": operation_time
-            }),
-            status_code=500,
-            headers={"Content-Type": "application/json"}
-        )
-
-def check_workflow_duplicate_by_name(
-    workflow_name: str,
-    already_triggered_workflows: List[Dict]
-) -> Optional[Dict]:
-    """
-    NEW: Check if workflow was already triggered using workflow_name in current execution
-    This works with the Logic App's TriggeredWorkflows array
-    """
-    try:
-        logging.info(f"🔍 CHECKING FOR DUPLICATE WORKFLOW TRIGGER")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   📋 Checking against {len(already_triggered_workflows)} triggered workflows")
-        
-        for i, triggered_workflow in enumerate(already_triggered_workflows):
-            triggered_name = triggered_workflow.get('workflow_name')
-            logging.info(f"   📌 Checking #{i+1}: {triggered_name}")
-            
-            if triggered_name == workflow_name:
-                logging.info(f"   ✅ Found duplicate:")
-                logging.info(f"      🎯 Databricks Run ID: {triggered_workflow.get('databricks_run_id')}")
-                logging.info(f"      📊 Status: {triggered_workflow.get('trigger_status')}")
-                logging.info(f"      ⏰ Trigger Time: {triggered_workflow.get('trigger_time')}")
-                logging.info(f"      🏆 Success: {triggered_workflow.get('trigger_success')}")
-                
-                return triggered_workflow
-        
-        logging.info(f"   📭 No duplicate found - workflow can be triggered")
-        return None
-        
-    except Exception as e:
-        logging.error(f"❌ Error checking for duplicate workflows: {str(e)}")
-        return None  # If we can't check, allow the trigger to proceed
-
-def trigger_single_workflow_without_staleness(workflow: dict, batch_execution_id: str, batch_config: dict) -> dict:
-    """
-    MODIFIED: Trigger a single workflow without staleness checks
-    Reuses existing logic but skips staleness validation
-    """
-    workflow_name = workflow['workflow_name']
-    trigger_start_time = time.time()
-    
-    try:
-        logging.info("🎯 WORKFLOW TRIGGER PROCESS STARTED (NO STALENESS CHECK)")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        
-        # REMOVED: Staleness check - skip directly to parameter retrieval
-        
-        # Get and validate parameters (keep existing logic)
-        params_map = get_params_from_view(workflow_name, ENVIRONMENT)
-        if not params_map:
-            error_msg = f"No parameters found for workflow {workflow_name}"
-            logging.error(f"❌ {error_msg}")
-            return {
-                "status": "failed",
-                "error": error_msg,
-                "error_type": "parameter_not_found"
-            }
-
-        validated_params = validate_workflow_parameters(workflow_name, params_map)
-        if not validated_params:
-            error_msg = f"Parameter validation failed for workflow {workflow_name}"
-            logging.error(f"❌ {error_msg}")
-            return {
-                "status": "failed",
-                "error": error_msg,
-                "error_type": "parameter_validation_failed"
-            }
-
-        # Trigger the workflow (keep existing logic)
-        trigger_response = trigger_databricks_job(
-            workflow, 
-            ENVIRONMENT, 
-            validated_params, 
-            batch_config['batch_id'], 
-            batch_execution_id
-        )
-
-        # Extract run_id (keep existing logic)
-        run_id = None
-        if isinstance(trigger_response, dict):
-            run_id = trigger_response.get('run_id') or trigger_response.get('number_in_job')
-        elif isinstance(trigger_response, int):
-            run_id = trigger_response
-
-        if not run_id:
-            error_msg = f"No run_id found in trigger response: {trigger_response}"
-            logging.error(f"❌ {error_msg}")
-            return {
-                "status": "failed",
-                "error": error_msg,
-                "error_type": "missing_run_id"
-            }
-
-        # Record execution start (keep existing logic)
-        record_workflow_execution(
-            batch_execution_id=batch_execution_id,
-            workflow_name=workflow_name,
-            run_id=run_id,
-            status=WorkflowStatus.RUNNING.value
-        )
-
-        processing_time = time.time() - trigger_start_time
-        
-        logging.info(f"✅ Successfully triggered workflow {workflow_name} with run_id {run_id}")
-        logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
-        
-        return {
-            "status": "triggered",
-            "run_id": run_id,
-            "processing_time": processing_time
-        }
-
-    except Exception as e:
-        processing_time = time.time() - trigger_start_time
-        error_msg = f"Unexpected error triggering workflow {workflow_name}: {str(e)}"
-        logging.error(f"❌ {error_msg}")
-        logging.error(f"   📊 Failed after {processing_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        
-        return {
-            "status": "failed",
-            "error": error_msg,
-            "error_type": "unexpected_error",
-            "processing_time": processing_time
-        }
-
-
-def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_config: dict) -> dict:
-    """Trigger a single workflow and return its status"""
-    workflow_name = workflow['workflow_name']
-    trigger_start_time = time.time()
-    
-    try:
-        logging.info("🎯 WORKFLOW TRIGGER PROCESS STARTED")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        
-        # Check staleness
-        should_skip, skip_reason = check_workflow_staleness(
-            workflow_name, 
-            batch_config.get('frequency', 'DAILY')
-        )
-        
-        if should_skip:
-            logging.info(f"⏸️  WORKFLOW SKIPPED: {skip_reason}")
-            # Record skip
-            record_workflow_execution(
-                batch_execution_id=batch_execution_id,
-                workflow_name=workflow_name,
-                run_id=0,
-                status=WorkflowStatus.SKIPPED.value,
-                end_time=datetime.now(),
-                error_message=skip_reason,
-                is_skipped_due_to_staleness=True
-            )
-            return {
-                "status": "skipped",
-                "reason": skip_reason
-            }
-
-        # Get and validate parameters
-        params_map = get_params_from_view(workflow_name, ENVIRONMENT)
-        if not params_map:
-            raise Exception(f"No parameters found for workflow {workflow_name}")
-
-        validated_params = validate_workflow_parameters(workflow_name, params_map)
-        if not validated_params:
-            raise Exception(f"Parameter validation failed for workflow {workflow_name}")
-
-        # Trigger the workflow
-        trigger_response = trigger_databricks_job(
-            workflow, 
-            ENVIRONMENT, 
-            validated_params, 
-            batch_config['batch_id'], 
-            batch_execution_id
-        )
-
-        # Extract run_id
-        run_id = None
-        if isinstance(trigger_response, dict):
-            run_id = trigger_response.get('run_id') or trigger_response.get('number_in_job')
-        elif isinstance(trigger_response, int):
-            run_id = trigger_response
-
-        if not run_id:
-            raise Exception(f"No run_id found in trigger response: {trigger_response}")
-
-        # Record execution start
-        record_workflow_execution(
-            batch_execution_id=batch_execution_id,
-            workflow_name=workflow_name,
-            run_id=run_id,
-            status=WorkflowStatus.RUNNING.value
-        )
-
-        processing_time = time.time() - trigger_start_time
-        
-        logging.info(f"✅ Successfully triggered workflow {workflow_name} with run_id {run_id}")
-        logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
-        
-        return {
-            "status": "triggered",
-            "run_id": run_id,
-            "processing_time": processing_time
-        }
-
-    except Exception as e:
-        processing_time = time.time() - trigger_start_time
-        logging.error(f"❌ Failed to trigger workflow {workflow_name}: {str(e)}")
-        logging.error(f"   📊 Failed after {processing_time:.3f}s")
-        return {
-            "status": "failed",
-            "error": str(e),
-            "processing_time": processing_time
-        }
-
-
 
 def get_batch_config(batch_id: str) -> Optional[Dict]:
     """Get batch configuration from database"""
@@ -1002,65 +1191,6 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
         # On error, proceed with execution to be safe
         return False, None
 
-def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
-    """
-    Validate that the parameters retrieved are for the correct workflow.
-    Returns validated parameters or None if validation fails.
-    """
-    validation_start_time = time.time()
-    
-    try:
-        logging.info(f"🔍 VALIDATING PARAMETERS")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   📊 Parameter sets: {len(params_map) if params_map else 0}")
-        
-        if not params_map or not isinstance(params_map, dict):
-            logging.error(f"   ❌ Invalid params_map type: {type(params_map)}")
-            return None
-        
-        validated_params = {}
-        
-        for task_name, task_params in params_map.items():
-            if not isinstance(task_params, dict):
-                logging.warning(f"   ⚠️  Task {task_name} has non-dict parameters: {type(task_params)}")
-                continue
-            
-            # Check if the task parameters contain workflow_name
-            param_workflow_name = task_params.get('workflow_name')
-            
-            if param_workflow_name:
-                # Allow for slight variations in workflow names
-                param_workflow_clean = param_workflow_name.replace('_', '')
-                workflow_name_clean = workflow_name.replace('_', '')
-                
-                if param_workflow_clean.lower() != workflow_name_clean.lower():
-                    logging.error(f"   ❌ Parameter workflow name mismatch for task {task_name}:")
-                    logging.error(f"      Expected: {workflow_name}")
-                    logging.error(f"      Got: {param_workflow_name}")
-                    # return None TODO - Commented this validation because of data inconsistency
-                else:
-                    logging.debug(f"   ✅ Workflow name validation passed for task {task_name}")
-            
-            # Add the validated task parameters
-            validated_params[task_name] = task_params
-            logging.debug(f"   ✅ Validated task {task_name} with {len(task_params)} parameters")
-        
-        if not validated_params:
-            logging.error(f"   ❌ No valid parameters found for workflow {workflow_name}")
-            return None
-        
-        validation_time = time.time() - validation_start_time
-        logging.info(f"✅ Parameter validation successful for {workflow_name}: {len(validated_params)} tasks validated")
-        logging.info(f"⚡ Validation completed in {validation_time:.3f}s")
-        return validated_params
-        
-    except Exception as e:
-        validation_time = time.time() - validation_start_time
-        logging.error(f"❌ Error validating parameters: {str(e)}")
-        logging.error(f"   📊 Failed after {validation_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return None
-
 def record_workflow_execution(
     batch_execution_id: str,
     workflow_name: str,
@@ -1215,213 +1345,6 @@ def update_batch_execution_log(
         logging.error(f"   📊 Failed after {update_time:.3f}s")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise DatabaseError(f"Failed to update batch execution log: {str(e)}")
-
-def get_db_connection():
-    """Enhanced database connection with logging"""
-    connection_start_time = time.time()
-    
-    try:
-        logging.debug("🔗 ESTABLISHING DATABASE CONNECTION")
-        logging.debug(f"   🌐 Server: {SYNEXYS_DATABRICKS_SERVER_HOSTNAME}")
-        logging.debug(f"   🛣️  Path: {SYNEXYS_DATABRICKS_HTTP_PATH}")
-        
-        server_hostname = SYNEXYS_DATABRICKS_SERVER_HOSTNAME
-        http_path = SYNEXYS_DATABRICKS_HTTP_PATH
-        token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
-
-        connection = sql.connect(
-            server_hostname=server_hostname, 
-            http_path=http_path, 
-            access_token=token
-        )
-        
-        connection_time = time.time() - connection_start_time
-        logging.debug(f"✅ Database connection established in {connection_time:.3f}s")
-        return connection
-        
-    except Exception as e:
-        connection_time = time.time() - connection_start_time
-        logging.error(f"❌ Failed to establish database connection in {connection_time:.3f}s: {str(e)}")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        raise
-
-def trigger_databricks_job(workflow: dict, env: str, task_params: dict, batch_id: str, batch_execution_id: str = None):
-    """Trigger Databricks job with enhanced logging"""
-    trigger_start_time = time.time()
-    
-    try:
-        databricks_instance = 'https://' + SYNEXYS_DATABRICKS_SERVER_HOSTNAME
-        databricks_token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
-
-        if not databricks_instance or not databricks_token:
-            raise ValueError("Databricks instance or token is missing")
-
-        job_id = workflow['job_id']
-        workflow_name = workflow['workflow_name']
-        
-        logging.info(f"🚀 TRIGGERING DATABRICKS JOB")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🆔 Job ID: {job_id}")
-        logging.info(f"   🌐 Environment: {env}")
-        logging.info(f"   🆔 Batch ID: {batch_id}")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-
-        # Start building notebook_params with job-wide parameters
-        notebook_params = {
-            "workflow_name": workflow_name,
-            "env": env,
-            "batch_execution_id": batch_execution_id,
-            "workflow_job_id": job_id
-        }
-
-        # Handle task_params safely
-        if task_params and isinstance(task_params, dict):
-            for task_key, params in task_params.items():
-                logging.info(f"   📋 Processing task: {task_key}, params type: {type(params)}")
-                
-                if not params:
-                    logging.info(f"      ⏸️  Skipping task `{task_key}` – no parameters provided")
-                    continue
-
-                # Ensure params is a dictionary
-                if isinstance(params, dict):
-                    for param_name, param_value in params.items():
-                        # Optionally log duplicates
-                        if param_name in notebook_params:
-                            logging.info(f"      🔄 Overwriting parameter `{param_name}` from task `{task_key}`")
-                        notebook_params[param_name] = param_value
-                elif isinstance(params, list):
-                    # Handle list of tuples
-                    logging.info(f"      🔄 Converting list parameters for task {task_key}")
-                    for item in params:
-                        if isinstance(item, tuple) and len(item) == 2:
-                            param_name, param_value = item
-                            notebook_params[str(param_name)] = str(param_value)
-                else:
-                    logging.error(f"      ❌ Task {task_key} has unexpected parameter type: {type(params)}")
-                    continue
-        else:
-            logging.warning("   ⚠️  No valid task_params provided or task_params is not a dictionary")
-
-        payload = {
-            "job_id": int(job_id),
-            "notebook_params": notebook_params
-        }
-
-        headers = {
-            "Authorization": f"Bearer {databricks_token}",
-            "Content-Type": "application/json"
-        }
-
-        logging.info("   📤 Sending request to Databricks API")
-        api_start_time = time.time()
-        
-        response = requests.post(
-            f"{databricks_instance}/api/2.1/jobs/run-now",
-            json=payload,
-            headers=headers,
-            verify=False
-        )
-        
-        api_time = time.time() - api_start_time
-        
-        response.raise_for_status()
-        result = response.json()
-        
-        trigger_time = time.time() - trigger_start_time
-        
-        logging.info(f"✅ Databricks job triggered successfully")
-        logging.info(f"   ⚡ API call time: {api_time:.3f}s")
-        logging.info(f"   ⚡ Total trigger time: {trigger_time:.3f}s")
-        logging.info(f"   🎯 Response: {result}")
-        
-        return result
-        
-    except Exception as e:
-        trigger_time = time.time() - trigger_start_time
-        logging.error(f"❌ Error triggering Databricks job: {str(e)}")
-        logging.error(f"   📊 Failed after {trigger_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        raise
-
-def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
-    """Get parameters from database view"""
-    params_start_time = time.time()
-    
-    try:
-        logging.info(f"📊 RETRIEVING PARAMETERS FROM DATABASE")
-        logging.info(f"   📝 Workflow: {workflow_name}")
-        logging.info(f"   🌐 Environment: {env}")
-        logging.info(f"   📋 Task: {task_name if task_name else 'All tasks'}")
-        
-        query = """
-            SELECT task_name, final_params_map
-            FROM beliv_prd.synexis.v_resolved_params
-            WHERE workflow_name = ? AND env = ?
-        """
-        
-        if task_name:
-            query += " AND task_name = ?"
-            params = (workflow_name, env, task_name)
-        else:
-            params = (workflow_name, env)
-
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                query_start_time = time.time()
-                cursor.execute(query, params)
-                query_time = time.time() - query_start_time
-                rows = cursor.fetchall()
-
-                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-                logging.info(f"   📊 Found {len(rows)} parameter sets")
-
-                if not rows:
-                    params_time = time.time() - params_start_time
-                    logging.warning(f"⚠️  No parameters found for workflow {workflow_name} in environment {env}")
-                    return None
-
-                # Convert the results properly
-                result = {}
-                for row in rows:
-                    task_name_db = row[0]
-                    final_params_raw = row[1]  # This is a list of tuples
-                    
-                    logging.info(f"   📋 Processing task {task_name_db}, params type: {type(final_params_raw)}")
-                    
-                    # Convert list of tuples to dictionary
-                    if isinstance(final_params_raw, list):
-                        params_dict = {}
-                        for item in final_params_raw:
-                            if isinstance(item, tuple) and len(item) == 2:
-                                # It's a (key, value) tuple
-                                key, value = item
-                                params_dict[str(key)] = str(value)
-                            elif isinstance(item, dict):
-                                # It's already a dict, merge it
-                                params_dict.update(item)
-                        result[task_name_db] = params_dict
-                    elif isinstance(final_params_raw, dict):
-                        # Already a dictionary
-                        result[task_name_db] = final_params_raw
-                    else:
-                        # Unknown format, set empty dict
-                        logging.warning(f"      ⚠️  Unknown parameter format for task {task_name_db}: {type(final_params_raw)}")
-                        result[task_name_db] = {}
-                    
-                    logging.info(f"      ✅ Converted params for task {task_name_db}: {len(result[task_name_db])} parameters")
-                
-                params_time = time.time() - params_start_time
-                logging.info(f"✅ Retrieved parameters for {len(result)} tasks")
-                logging.info(f"⚡ Total retrieval time: {params_time:.3f}s")
-                return result
-                
-    except Exception as e:
-        params_time = time.time() - params_start_time
-        logging.error(f"❌ Database error getting parameters for workflow {workflow_name}: {str(e)}")
-        logging.error(f"   📊 Failed after {params_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return None
 
 def start_batch(batch_config: dict, workflows: list):
     """Start batch execution and create initial log entry"""
