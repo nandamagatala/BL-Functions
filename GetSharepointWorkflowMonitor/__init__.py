@@ -805,8 +805,7 @@ def check_single_workflow_status(
                     workflow_execution_id=workflow_execution_id,  # Use UUID for database
                     status=status,
                     end_time=end_time,
-                    error_message=error_message,
-                    is_retriable_error=is_retriable
+                    error_message=error_message
                 )
                 
                 # Handle retry logic
@@ -997,8 +996,7 @@ def update_workflow_status(
     workflow_execution_id: str,  # 🔧 FIXED: UUID for database operations
     status: str,
     end_time: datetime,
-    error_message: str = None,
-    is_retriable_error: bool = None
+    error_message: str = None
 ) -> None:
     """
     🔧 FIXED: Update workflow execution status using workflow_execution_id (UUID)
@@ -1017,7 +1015,6 @@ def update_workflow_status(
                 status = ?,
                 end_time = ?,
                 error_message = ?,
-                is_retriable_error = ?,
                 last_updated_at = ?
             WHERE workflow_execution_id = ?
         """
@@ -1028,7 +1025,6 @@ def update_workflow_status(
                     status,
                     end_time,
                     error_message,
-                    is_retriable_error,
                     datetime.now(),
                     workflow_execution_id  # 🔧 FIXED: Use UUID for database query
                 ))
