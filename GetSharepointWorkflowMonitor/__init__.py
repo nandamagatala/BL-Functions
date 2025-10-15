@@ -719,7 +719,7 @@ def check_single_workflow_status(
         logging.info(f"   💬 State message: {state_message}")
 
         # Determine workflow completion and success
-        is_complete = life_cycle_state in ['TERMINATED', 'SKIPPED']
+        is_complete = life_cycle_state in ['TERMINATED', 'SKIPPED', 'INTERNAL_ERROR']
         is_success = is_complete and result_state == 'SUCCESS'
 
         logging.info(f"   🏁 Is complete: {is_complete}")
@@ -742,6 +742,9 @@ def check_single_workflow_status(
             else:
                 status = WorkflowStatus.FAILED.value
                 is_success = False
+        elif life_cycle_state == 'INTERNAL_ERROR':
+            status = WorkflowStatus.FAILED.value
+            is_success = False
         elif life_cycle_state == 'SKIPPED':
             status = WorkflowStatus.SKIPPED.value
             is_success = True
