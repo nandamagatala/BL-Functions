@@ -390,11 +390,6 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
             batch_config=batch_config
         )
 
-        # wait for 5 seconds to ensure DB consistency
-        time.sleep(5)
-        
-        workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
-
         # Enhanced response formatting for Logic App consumption
         operation_time = time.time() - operation_start_time
         
@@ -403,7 +398,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
                 "status": "success",
                 "workflow_name": workflow_name,
                 "databricks_run_id": result['run_id'],
-                "workflow_execution_id": workflow_execution_id,
+                "workflow_execution_id": "",
                 "job_id": result['run_id'],
                 "trigger_time": datetime.now().isoformat(),
                 "batch_execution_id": batch_execution_id,
@@ -553,45 +548,6 @@ def trigger_single_workflow(workflow: dict, batch_execution_id: str, batch_confi
             "error": str(e),
             "processing_time": processing_time
         }
-
-
-
-def get_workflow_execution_id(batch_execution_id, workflow_name) -> str:
-    try:
-        logging.info(f"📋 RETRIEVING WORKFLOW EXECUTION ID")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        logging.info(f"   📝 Workflow Name: {workflow_name}")
-
-        query = """
-            SELECT 
-                workflow_execution_id
-            FROM beliv_prd.synexis.workflow_execution_log
-            WHERE batch_execution_id = ? AND workflow_name = ?
-        """
-        
-
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                query_start_time = time.time()
-                cursor.execute(query, (batch_execution_id, workflow_name))
-                query_time = time.time() - query_start_time
-                row = cursor.fetchone()
-
-                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-                
-                if not row:
-                    logging.warning(f"⚠️  No workflow execution found for batch_execution_id: {batch_execution_id}, workflow_name: {workflow_name}")
-                    return None
-                
-                workflow_execution_id = row[0]
-                return workflow_execution_id
-                
-    except Exception as e:
-        config_time = time.time() - config_start_time
-        logging.error(f"❌ Error retrieving batch configuration: {str(e)}")
-        logging.error(f"   📊 Failed after {config_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        return None
 
 
 

@@ -194,6 +194,13 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
             logging.info(f"   📝 Name: {workflow_name}")
             logging.info(f"   🆔 Execution ID (UUID): {workflow_execution_id}")
             logging.info(f"   🎯 Databricks Run ID (int): {databricks_run_id}")
+
+            # If workflow_execution_id is missing, try to retrieve it from the database
+            if not workflow_execution_id:
+                logging.warning(f"⚠️  Missing workflow_execution_id for workflow {workflow_name}, attempting to retrieve from DB")
+                workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
+                logging.info(f"   🆔 Retrieved Execution ID (UUID): {workflow_execution_id}")
+
             
             # 🔧 FIXED: Validation of required IDs
             if not workflow_execution_id:
@@ -404,6 +411,44 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
             status_code=500,
             headers={"Content-Type": "application/json"}
         )
+
+
+def get_workflow_execution_id(batch_execution_id, workflow_name) -> str:
+    try:
+        logging.info(f"📋 RETRIEVING WORKFLOW EXECUTION ID")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   📝 Workflow Name: {workflow_name}")
+
+        query = """
+            SELECT 
+                workflow_execution_id
+            FROM beliv_prd.synexis.workflow_execution_log
+            WHERE batch_execution_id = ? AND workflow_name = ?
+        """
+        
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                query_start_time = time.time()
+                cursor.execute(query, (batch_execution_id, workflow_name))
+                query_time = time.time() - query_start_time
+                row = cursor.fetchone()
+
+                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+                
+                if not row:
+                    logging.warning(f"⚠️  No workflow execution found for batch_execution_id: {batch_execution_id}, workflow_name: {workflow_name}")
+                    return None
+                
+                workflow_execution_id = row[0]
+                return workflow_execution_id
+                
+    except Exception as e:
+        logging.error(f"❌ Error retrieving batch configuration: {str(e)}")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return None
+
+
 
 def monitor_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
     """
