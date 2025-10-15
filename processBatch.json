@@ -284,114 +284,128 @@
                                 }
                             },
                             "Trigger_Workflows_In_Layer_Parallel": {
-        "type": "Foreach",
-        "foreach": "@outputs('Get_Current_Layer')['workflows']",
-        "runtimeConfiguration": {
-            "concurrency": {
-                "repetitions": 5
-            }
-        },
-        "actions": {
-            "Trigger_Single_Workflow": {
-                "type": "Http",
-                "inputs": {
-                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
-                    "method": "POST",
-                    "headers": {
-                        "Content-Type": "application/json"
-                    },
-                    "body": {
-                        "action": "trigger_single_workflow",
-                        "workflow": "@items('Trigger_Workflows_In_Layer_Parallel')",
-                        "batch_execution_id": "@variables('BatchExecutionId')",
-                        "batch_config": "@body('Initialize_Batch')['batch_config']",
-                        "layer": "@outputs('Get_Current_Layer')['layer']"
-                    },
-                    "retryPolicy": {
-                        "type": "none"
-                    }
-                },
-                "runtimeConfiguration": {
-                    "contentTransfer": {
-                        "transferMode": "Chunked"
-                    }
-                }
-            },
-            "Handle_Workflow_Trigger_Result": {
-                "type": "If",
-                "expression": {
-                    "equals": [
-                        "@outputs('Trigger_Single_Workflow')['statusCode']",
-                        200
-                    ]
-                },
-                "actions": {
-                    "Add_Successful_Workflow_To_Array": {
-                        "type": "AppendToArrayVariable",
-                        "inputs": {
-                            "name": "TriggeredWorkflows",
-                            "value": {
-                                "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
-                                "workflow_execution_id": "@body('Trigger_Single_Workflow')['workflow_execution_id']",
-                                "databricks_run_id": "@body('Trigger_Single_Workflow')['databricks_run_id']",
-                                "trigger_status": "@body('Trigger_Single_Workflow')['status']",
-                                "trigger_time": "@utcNow()",
-                                "trigger_success": true
-                            }
-                        }
-                    }
-                },
-                "else": {
-                    "actions": {
-                        "Log_Workflow_Trigger_Failure": {
-                            "type": "Compose",
-                            "inputs": {
-                                "message": "Failed to trigger workflow - continuing with other workflows",
-                                "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
-                                "error_status": "@outputs('Trigger_Single_Workflow')['statusCode']",
-                                "error_body": "@body('Trigger_Single_Workflow')",
-                                "layer": "@outputs('Get_Current_Layer')['layer']",
-                                "batch_execution_id": "@variables('BatchExecutionId')",
-                                "timestamp": "@utcNow()"
-                            }
-                        },
-                        "Add_Failed_Workflow_To_Array": {
-                            "type": "AppendToArrayVariable",
-                            "inputs": {
-                                "name": "TriggeredWorkflows",
-                                "value": {
-                                    "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
-                                    "workflow_execution_id": "TRIGGER_FAILED",
-                                    "databricks_run_id": null,
-                                    "trigger_status": "Failed",
-                                    "trigger_time": "@utcNow()",
-                                    "trigger_success": false,
-                                    "error_message": "@coalesce(body('Trigger_Single_Workflow')?['message'], 'Workflow trigger failed')",
-                                    "error_status_code": "@outputs('Trigger_Single_Workflow')['statusCode']"
+                                "type": "Foreach",
+                                "foreach": "@outputs('Get_Current_Layer')['workflows']",
+                                "runtimeConfiguration": {
+                                    "concurrency": {
+                                        "repetitions": 5
+                                    }
+                                },
+                                "actions": {
+                                    "Trigger_Single_Workflow": {
+                                        "type": "Http",
+                                        "inputs": {
+                                            "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
+                                            "method": "POST",
+                                            "headers": {
+                                                "Content-Type": "application/json"
+                                            },
+                                            "body": {
+                                                "action": "trigger_single_workflow",
+                                                "workflow": "@items('Trigger_Workflows_In_Layer_Parallel')",
+                                                "batch_execution_id": "@variables('BatchExecutionId')",
+                                                "batch_config": "@body('Initialize_Batch')['batch_config']",
+                                                "layer": "@outputs('Get_Current_Layer')['layer']"
+                                            },
+                                            "retryPolicy": {
+                                                "type": "none"
+                                            }
+                                        },
+                                        "runtimeConfiguration": {
+                                            "contentTransfer": {
+                                                "transferMode": "Chunked"
+                                            }
+                                        }
+                                    },
+                                    "Handle_Workflow_Trigger_Result": {
+                                        "type": "If",
+                                        "expression": {
+                                            "equals": [
+                                                "@outputs('Trigger_Single_Workflow')['statusCode']",
+                                                200
+                                            ]
+                                        },
+                                        "actions": {
+                                            "Add_Successful_Workflow_To_Array": {
+                                                "type": "AppendToArrayVariable",
+                                                "inputs": {
+                                                    "name": "TriggeredWorkflows",
+                                                    "value": {
+                                                        "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
+                                                        "workflow_execution_id": "@body('Trigger_Single_Workflow')['workflow_execution_id']",
+                                                        "databricks_run_id": "@body('Trigger_Single_Workflow')['databricks_run_id']",
+                                                        "trigger_status": "@body('Trigger_Single_Workflow')['status']",
+                                                        "trigger_time": "@utcNow()",
+                                                        "trigger_success": true
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "else": {
+                                            "actions": {
+                                                "Log_Workflow_Trigger_Failure": {
+                                                    "type": "Compose",
+                                                    "inputs": {
+                                                        "message": "Failed to trigger workflow - continuing with other workflows",
+                                                        "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
+                                                        "error_status": "@outputs('Trigger_Single_Workflow')['statusCode']",
+                                                        "error_body": "@body('Trigger_Single_Workflow')",
+                                                        "layer": "@outputs('Get_Current_Layer')['layer']",
+                                                        "batch_execution_id": "@variables('BatchExecutionId')",
+                                                        "timestamp": "@utcNow()"
+                                                    }
+                                                },
+                                                "Add_Failed_Workflow_To_Array": {
+                                                    "type": "AppendToArrayVariable",
+                                                    "inputs": {
+                                                        "name": "TriggeredWorkflows",
+                                                        "value": {
+                                                            "workflow_name": "@items('Trigger_Workflows_In_Layer_Parallel')['workflow_name']",
+                                                            "workflow_execution_id": "TRIGGER_FAILED",
+                                                            "databricks_run_id": null,
+                                                            "trigger_status": "Failed",
+                                                            "trigger_time": "@utcNow()",
+                                                            "trigger_success": false,
+                                                            "error_message": "@coalesce(body('Trigger_Single_Workflow')?['message'], 'Workflow trigger failed')",
+                                                            "error_status_code": "@outputs('Trigger_Single_Workflow')['statusCode']"
+                                                        }
+                                                    },
+                                                    "runAfter": {
+                                                        "Log_Workflow_Trigger_Failure": [
+                                                            "Succeeded"
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Trigger_Single_Workflow": [
+                                                "Succeeded",
+                                                "Failed"
+                                            ]
+                                        }
+                                    },
+                                    "Wait_Between_Workflow_Triggers": {
+                                        "type": "Wait",
+                                        "inputs": {
+                                            "interval": {
+                                                "count": 5,
+                                                "unit": "Second"
+                                            }
+                                        },
+                                        "runAfter": {
+                                            "Handle_Workflow_Trigger_Result": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    }
+                                },
+                                "runAfter": {
+                                    "Reset_Triggered_Workflows_For_Layer": [
+                                        "Succeeded"
+                                    ]
                                 }
                             },
-                            "runAfter": {
-                                "Log_Workflow_Trigger_Failure": [
-                                    "Succeeded"
-                                ]
-                            }
-                        }
-                    }
-                },
-                "runAfter": {
-                    "Trigger_Single_Workflow": [
-                        "Succeeded",
-                        "Failed"
-                    ]
-                }
-            }
-        },
-        "runAfter": {
-            "Reset_Triggered_Workflows_For_Layer": [
-                "Succeeded"
-            ]
-        }
-    },
                             "Monitor_Layer_Until_Complete": {
                                 "type": "Until",
                                 "expression": "@or(equals(body('Monitor_Layer_Workflows')['layer_complete'], true), equals(body('Monitor_Layer_Workflows')['should_continue_monitoring'], false))",
@@ -713,7 +727,7 @@
                                         "Succeeded"
                                     ]
                                 }
-            }
+                            }
                         },
                         "else": {
                             "actions": {

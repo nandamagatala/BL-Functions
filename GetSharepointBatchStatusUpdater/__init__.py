@@ -761,8 +761,7 @@ def finalize_batch_execution_log(
                 error_message = ?,
                 successful_workflows = ?,
                 failed_workflows = ?,
-                skipped_workflows = ?,
-                total_workflows = ?
+                skipped_workflows = ?
             WHERE batch_execution_id = ?
         """
         
@@ -783,7 +782,6 @@ def finalize_batch_execution_log(
                     stats.get('successful_workflows', 0),
                     stats.get('failed_workflows', 0),
                     stats.get('skipped_workflows', 0),
-                    stats.get('total_workflows', 0),
                     batch_execution_id
                 ))
                 update_time = time.time() - update_start_time
