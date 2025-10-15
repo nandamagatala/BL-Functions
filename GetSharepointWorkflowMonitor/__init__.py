@@ -195,29 +195,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
             logging.info(f"   🆔 Execution ID (UUID): {workflow_execution_id}")
             logging.info(f"   🎯 Databricks Run ID (int): {databricks_run_id}")
 
-            # If workflow_execution_id is missing, try to retrieve it from the database
-            if not workflow_execution_id:
-                logging.warning(f"⚠️  Missing workflow_execution_id for workflow {workflow_name}, attempting to retrieve from DB")
-                workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
-                logging.info(f"   🆔 Retrieved Execution ID (UUID): {workflow_execution_id}")
-
-            
-            # 🔧 FIXED: Validation of required IDs
-            if not workflow_execution_id:
-                logging.error(f"❌ Missing workflow_execution_id for workflow {workflow_name}")
-                workflow_statuses.append({
-                    'workflow_name': workflow_name,
-                    'workflow_execution_id': None,
-                    'databricks_run_id': databricks_run_id,
-                    'status': 'MISSING_EXECUTION_ID',
-                    'is_complete': True,
-                    'success': False,
-                    'error': 'Missing workflow_execution_id',
-                    'last_checked': datetime.now().isoformat()
-                })
-                failed_count += 1
-                continue
-            
+                        
             if not databricks_run_id:
                 logging.error(f"❌ Missing databricks_run_id for workflow {workflow_name}")
                 workflow_statuses.append({
@@ -251,6 +229,13 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                 })
                 failed_count += 1
                 continue
+
+            # If workflow_execution_id is missing, try to retrieve it from the database
+            if not workflow_execution_id:
+                logging.warning(f"⚠️  Missing workflow_execution_id for workflow {workflow_name}, attempting to retrieve from DB")
+                workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
+                logging.info(f"   🆔 Retrieved Execution ID (UUID): {workflow_execution_id}")
+
 
             try:
                 # 🔍 LOG: Status check start
