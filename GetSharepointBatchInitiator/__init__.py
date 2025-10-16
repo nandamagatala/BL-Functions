@@ -4,8 +4,9 @@ import json
 import time
 import traceback
 import uuid
-from datetime import datetime
-from typing import List, Dict, Optional, Tuple
+import random  # ✅ ADDED: Missing import
+from datetime import datetime, timezone  # ✅ ADDED: timezone for consistent UTC handling
+from typing import List, Dict, Optional, Tuple, Any
 from enum import Enum
 import databricks.sql as sql
 import requests
@@ -16,6 +17,15 @@ SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.ne
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
 SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
 
+# ✅ ADDED: Custom exception classes
+class DatabaseError(Exception):
+    """Custom exception for database-related errors"""
+    pass
+
+class WorkflowTriggerError(Exception):
+    """Custom exception for workflow triggering errors"""
+    pass
+
 class WorkflowStatus(Enum):
     RUNNING = 'Running'
     SUCCESS = 'Success'
@@ -23,6 +33,423 @@ class WorkflowStatus(Enum):
     TERMINATED = 'Terminated'
     SKIPPED = 'Skipped'
 
+def safe_json_dumps(obj: Any, indent: int = 2) -> str:
+    """
+    ✅ ADDED: Safe JSON serialization with error handling
+    """
+    try:
+        return json.dumps(obj, indent=indent, default=str, ensure_ascii=False)
+    except (TypeError, ValueError, OverflowError) as e:
+        logging.error(f"❌ JSON serialization failed: {str(e)}")
+        # Fallback to string representation
+        try:
+            return json.dumps({"error": "serialization_failed", "data": str(obj)}, indent=indent)
+        except Exception:
+            return '{"error": "complete_serialization_failure"}'
+
+def get_utc_now() -> datetime:
+    """
+    ✅ ADDED: Consistent UTC datetime function
+    """
+    return datetime.now(timezone.utc)
+
+def store_databricks_run_id_in_batch_log_with_retry(
+    batch_execution_id: str,
+    triggered_workflows: Dict,
+    max_retries: int = 5,
+    base_delay: float = 1.0,
+    max_delay: float = 30.0
+) -> bool:
+    """
+    Store databricks_run_id in batch log with retry logic for Delta Lake concurrency
+    ✅ FIXED: Added proper error handling and resource management
+    """
+    for attempt in range(max_retries):
+        try:
+            logging.info(f"🔄 ATTEMPT {attempt + 1}/{max_retries}: Storing databricks_run_id in batch log")
+            logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+            
+            # ✅ FIXED: Safe check for triggered_workflows type
+            if not isinstance(triggered_workflows, dict):
+                logging.error(f"   ❌ Invalid triggered_workflows type: {type(triggered_workflows)}")
+                return False
+            
+            logging.info(f"   📊 Triggered Workflows Count: {len(triggered_workflows)}")
+            
+            # Add random jitter to reduce thundering herd effect
+            if attempt > 0:
+                jitter = random.uniform(0, 0.5)
+                delay = min(base_delay * (2 ** attempt) + jitter, max_delay)
+                logging.info(f"   ⏱️  Waiting {delay:.2f}s before retry (attempt {attempt + 1})")
+                time.sleep(delay)
+            
+            # ✅ FIXED: Safe JSON serialization
+            try:
+                triggered_workflows_json = safe_json_dumps(triggered_workflows)
+                logging.info(f"   📋 JSON payload size: {len(triggered_workflows_json)} characters")
+            except Exception as json_error:
+                logging.error(f"   ❌ JSON serialization failed: {str(json_error)}")
+                return False
+            
+            # Use MERGE operation for better concurrency handling
+            merge_query = """
+                MERGE INTO beliv_prd.synexis.batch_execution_log AS target
+                USING (
+                    SELECT 
+                        ? as batch_execution_id,
+                        ? as executed_workflows,
+                        current_timestamp() as last_updated_at
+                ) AS source
+                ON target.batch_execution_id = source.batch_execution_id
+                WHEN MATCHED THEN 
+                    UPDATE SET 
+                        executed_workflows = source.executed_workflows,
+                        last_updated_at = source.last_updated_at
+                WHEN NOT MATCHED THEN
+                    INSERT (batch_execution_id, executed_workflows, last_updated_at)
+                    VALUES (source.batch_execution_id, source.executed_workflows, source.last_updated_at)
+            """
+            
+            # ✅ FIXED: Better connection error handling
+            try:
+                with get_db_connection() as conn:
+                    conn.autocommit = False  # Use transaction
+                    try:
+                        with conn.cursor() as cursor:
+                            cursor.execute(merge_query, (batch_execution_id, triggered_workflows_json))
+                            rows_affected = cursor.rowcount
+                            
+                            conn.commit()
+                            logging.info(f"   ✅ Successfully stored databricks_run_id (rows affected: {rows_affected})")
+                            logging.info(f"   🎯 Operation completed on attempt {attempt + 1}")
+                            return True
+                            
+                    except Exception as db_error:
+                        conn.rollback()
+                        raise db_error
+                        
+            except Exception as conn_error:
+                logging.error(f"   ❌ Database connection error: {str(conn_error)}")
+                raise conn_error
+                    
+        except Exception as e:
+            error_message = str(e)
+            logging.warning(f"   ⚠️  Attempt {attempt + 1} failed: {error_message}")
+            
+            # Check if it's a Delta Lake concurrency error
+            if "ConcurrentAppendException" in error_message or "DELTA_CONCURRENT_APPEND" in error_message:
+                if attempt < max_retries - 1:
+                    logging.info(f"   🔄 Delta Lake concurrency conflict detected, will retry...")
+                    continue
+                else:
+                    logging.error(f"   ❌ Max retries ({max_retries}) reached for Delta Lake concurrency conflict")
+                    return False
+            else:
+                # Non-concurrency error, don't retry
+                logging.error(f"   ❌ Non-retryable error: {error_message}")
+                return False
+    
+    logging.error(f"❌ Failed to store databricks_run_id after {max_retries} attempts")
+    return False
+
+
+def get_databricks_run_id_from_batch_log(batch_execution_id: str, job_id: str) -> Optional[int]:
+    """
+    ✅ FIXED: Try to retrieve databricks_run_id from batch_execution_log.executed_workflows
+    """
+    try:
+        # ✅ ADDED: Input validation
+        if not batch_execution_id or not job_id:
+            logging.error(f"❌ Invalid parameters: batch_execution_id={batch_execution_id}, job_id={job_id}")
+            return None
+            
+        query = """
+            SELECT executed_workflows 
+            FROM beliv_prd.synexis.batch_execution_log 
+            WHERE batch_execution_id = ?
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(query, (batch_execution_id,))
+                result = cursor.fetchone()
+                
+                if result and result[0]:
+                    executed_workflows = result[0]
+                    try:
+                        # ✅ FIXED: Better JSON parsing with validation
+                        if isinstance(executed_workflows, str) and executed_workflows.strip().startswith('{'):
+                            data = json.loads(executed_workflows)
+                            triggered_workflows = data.get('triggered_workflows', {})
+                            
+                            # ✅ ADDED: Type checking
+                            if not isinstance(triggered_workflows, dict):
+                                logging.warning(f"   ⚠️  triggered_workflows is not a dict: {type(triggered_workflows)}")
+                                return None
+                                
+                            job_info = triggered_workflows.get(str(job_id))
+                            if job_info and isinstance(job_info, dict):
+                                run_id = job_info.get('databricks_run_id')
+                                if isinstance(run_id, (int, str)) and str(run_id).isdigit():
+                                    return int(run_id)
+                    except (json.JSONDecodeError, KeyError, ValueError, TypeError) as parse_error:
+                        logging.warning(f"   ⚠️  Failed to parse executed_workflows JSON: {str(parse_error)}")
+                        
+        return None
+        
+    except Exception as e:
+        logging.error(f"❌ Error getting databricks_run_id from batch log: {str(e)}")
+        return None
+
+def store_databricks_run_id_in_batch_log(
+    batch_execution_id: str,
+    job_id: str,
+    workflow_name: str,
+    databricks_run_id: int
+) -> None:
+    """
+    ✅ FIXED: Store databricks_run_id in batch_execution_log.executed_workflows as JSON
+    """
+    try:
+        # ✅ ADDED: Input validation
+        if not all([batch_execution_id, job_id, workflow_name]) or not isinstance(databricks_run_id, (int, str)):
+            logging.error(f"❌ Invalid parameters for store_databricks_run_id_in_batch_log")
+            return
+            
+        logging.info("📝 STORING DATABRICKS RUN ID IN BATCH LOG")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   🆔 Job ID: {job_id}")
+        logging.info(f"   🎯 Databricks Run ID: {databricks_run_id}")
+        
+        # Get existing executed_workflows
+        select_query = """
+            SELECT executed_workflows 
+            FROM beliv_prd.synexis.batch_execution_log 
+            WHERE batch_execution_id = ?
+        """
+        
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(select_query, (batch_execution_id,))
+                result = cursor.fetchone()
+                
+                existing_data = {}
+                if result and result[0]:
+                    try:
+                        if isinstance(result[0], str) and result[0].strip().startswith('{'):
+                            existing_data = json.loads(result[0])
+                    except (json.JSONDecodeError, TypeError) as parse_error:
+                        # If existing data is not JSON, create new structure
+                        logging.warning(f"   ⚠️  Could not parse existing data, creating new: {str(parse_error)}")
+                        existing_data = {"legacy_data": str(result[0])}
+                
+                # Add triggered workflow info
+                if 'triggered_workflows' not in existing_data:
+                    existing_data['triggered_workflows'] = {}
+                
+                # ✅ FIXED: Use consistent datetime
+                existing_data['triggered_workflows'][str(job_id)] = {
+                    'workflow_name': workflow_name,
+                    'databricks_run_id': int(databricks_run_id),
+                    'trigger_time': get_utc_now().isoformat()
+                }
+                
+                # Update executed_workflows with the new data
+                update_query = """
+                    UPDATE beliv_prd.synexis.batch_execution_log 
+                    SET executed_workflows = ?, last_updated_at = ?
+                    WHERE batch_execution_id = ?
+                """
+                
+                # ✅ FIXED: Safe JSON serialization
+                json_data = safe_json_dumps(existing_data)
+                
+                cursor.execute(update_query, (
+                    json_data,
+                    get_utc_now(),
+                    batch_execution_id
+                ))
+                conn.commit()
+                
+                logging.info(f"✅ Stored databricks_run_id in batch log")
+                
+    except Exception as e:
+        logging.error(f"❌ Failed to store databricks_run_id in batch log: {str(e)}")
+        # Use the retry function for better error handling
+        store_databricks_run_id_in_batch_log_with_retry(
+            batch_execution_id=batch_execution_id,
+            triggered_workflows={
+                'triggered_workflows': {
+                    str(job_id): {
+                        'workflow_name': workflow_name,
+                        'databricks_run_id': int(databricks_run_id),
+                        'trigger_time': get_utc_now().isoformat(),
+                        'retry_attempt': True
+                    }
+                }
+            },
+            max_retries=3,
+            base_delay=1.0,
+            max_delay=15.0
+        )
+
+
+
+
+def update_batch_execution_log_with_triggered_workflows(
+    batch_execution_id: str,
+    triggered_workflows: List[Dict]  # ✅ FIXED: Better type annotation
+) -> bool:
+    """
+    Updated function to use retry logic with executed_workflows column
+    """
+    try:
+        # ✅ ADDED: Input validation
+        if not batch_execution_id or not isinstance(triggered_workflows, list):
+            logging.error(f"❌ Invalid parameters for update_batch_execution_log_with_triggered_workflows")
+            return False
+            
+        # Convert triggered_workflows to the format expected by the batch log
+        triggered_workflows_dict = {}
+        
+        for workflow in triggered_workflows:
+            if not isinstance(workflow, dict):
+                logging.warning(f"   ⚠️  Skipping invalid workflow entry: {type(workflow)}")
+                continue
+                
+            job_id = str(workflow.get('job_id', 'unknown'))
+            triggered_workflows_dict[job_id] = {
+                'workflow_name': workflow.get('workflow_name', 'unknown'),
+                'databricks_run_id': workflow.get('databricks_run_id', 0),
+                'unique_identifier': workflow.get('unique_identifier', ''),
+                'trigger_status': workflow.get('trigger_status', 'unknown'),
+                'trigger_time': workflow.get('trigger_time', ''),
+                'trigger_success': workflow.get('trigger_success', False),
+                'layer': workflow.get('layer', 'unknown'),
+                'layer_index': workflow.get('layer_index', -1)
+            }
+        
+        # Wrap in the expected structure
+        batch_log_data = {
+            'triggered_workflows': triggered_workflows_dict,
+            'batch_execution_id': batch_execution_id,
+            'update_timestamp': get_utc_now().isoformat(),  # ✅ FIXED: Consistent datetime
+            'total_workflows': len(triggered_workflows_dict)
+        }
+        
+        # Use the new retry function
+        success = store_databricks_run_id_in_batch_log_with_retry(
+            batch_execution_id=batch_execution_id,
+            triggered_workflows=batch_log_data,
+            max_retries=5,
+            base_delay=1.0,
+            max_delay=30.0
+        )
+        
+        if success:
+            logging.info(f"✅ Successfully updated batch execution log with retry logic")
+            return True
+        else:
+            logging.error(f"❌ Failed to update batch execution log even with retries")
+            return False
+            
+    except Exception as e:
+        logging.error(f"❌ Error in update_batch_execution_log_with_triggered_workflows: {str(e)}")
+        return False
+    
+def get_db_connection():
+    """
+    ✅ FIXED: Database connection helper with proper error handling
+    """
+    try:
+        logging.debug("🔗 Establishing connection to Databricks SQL Warehouse")
+        
+        server_hostname = SYNEXYS_DATABRICKS_SERVER_HOSTNAME
+        http_path = SYNEXYS_DATABRICKS_HTTP_PATH
+        token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
+
+        # ✅ ADDED: Connection timeout and retry configuration
+        connection = sql.connect(
+            server_hostname=server_hostname, 
+            http_path=http_path, 
+            access_token=token,
+            _connection_timeout=30,  # 30 second timeout
+            _socket_timeout=60       # 60 second socket timeout
+        )
+        
+        logging.debug("✅ Database connection established successfully")
+        return connection
+        
+    except Exception as e:
+        logging.error(f"❌ Failed to establish database connection: {str(e)}")
+        raise DatabaseError(f"Database connection failed: {str(e)}")  # ✅ FIXED: Complete raise statement
+
+
+
+def batch_update_workflow_logs(
+    batch_execution_id: str,
+    all_workflows: list,
+    layer: str,
+    layer_index: int
+) -> bool:
+    """
+    Update batch log with all workflows in a single operation to avoid concurrency issues
+    FIXED: Uses executed_workflows column instead of error_message
+    """
+    try:
+        logging.info(f"🔄 BATCH UPDATE: Updating batch log for entire layer")
+        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
+        logging.info(f"   📋 Layer: {layer} (index: {layer_index})")
+        logging.info(f"   📊 Total Workflows: {len(all_workflows)}")
+        
+        # Prepare batch data
+        triggered_workflows_dict = {}
+        
+        for workflow in all_workflows:
+            job_id = str(workflow.get('job_id', 'unknown'))
+            triggered_workflows_dict[job_id] = {
+                'workflow_name': workflow.get('workflow_name', 'unknown'),
+                'databricks_run_id': workflow.get('databricks_run_id', 0),
+                'unique_identifier': workflow.get('unique_identifier', ''),
+                'trigger_status': workflow.get('trigger_status', 'unknown'),
+                'trigger_time': workflow.get('trigger_time', ''),
+                'trigger_success': workflow.get('trigger_success', False),
+                'layer': layer,
+                'layer_index': layer_index,
+                'batch_update': True
+            }
+        
+        batch_log_data = {
+            'triggered_workflows': triggered_workflows_dict,
+            'batch_execution_id': batch_execution_id,
+            'update_timestamp': datetime.now().isoformat(),
+            'layer': layer,
+            'layer_index': layer_index,
+            'total_workflows': len(triggered_workflows_dict),
+            'update_type': 'batch_layer_update'
+        }
+        
+        # Use retry logic for the batch update
+        success = store_databricks_run_id_in_batch_log_with_retry(
+            batch_execution_id=batch_execution_id,
+            triggered_workflows=batch_log_data,
+            max_retries=5,
+            base_delay=2.0,
+            max_delay=60.0
+        )
+        
+        if success:
+            logging.info(f"✅ Successfully completed batch update for layer {layer}")
+            return True
+        else:
+            logging.error(f"❌ Failed batch update for layer {layer}")
+            return False
+            
+    except Exception as e:
+        logging.error(f"❌ Error in batch_update_workflow_logs: {str(e)}")
+        return False
+
+# Add new action for batch updates to main function
 def main(req: func.HttpRequest) -> func.HttpResponse:
     """
     FIXED: Enhanced main function with job_id-based duplicate prevention
@@ -47,12 +474,49 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         elif action == 'trigger_single_workflow':
             logging.info("🎯 Processing trigger_single_workflow action")
             return trigger_single_workflow_endpoint(req_body)
+        elif action == 'batch_update_layer_workflows':
+            # New action to handle batch updates from Logic App
+            logging.info("📦 Processing batch_update_layer_workflows action")
+            batch_execution_id = req_body.get('batch_execution_id')
+            all_workflows = req_body.get('workflows', [])
+            layer = req_body.get('layer')
+            layer_index = req_body.get('layer_index', 0)
+            
+            if not batch_execution_id or not all_workflows:
+                return func.HttpResponse(
+                    json.dumps({
+                        'status': 'error',
+                        'message': 'Missing required parameters: batch_execution_id and workflows'
+                    }),
+                    status_code=400,
+                    headers={'Content-Type': 'application/json'}
+                )
+            
+            success = batch_update_workflow_logs(
+                batch_execution_id=batch_execution_id,
+                all_workflows=all_workflows,
+                layer=layer,
+                layer_index=layer_index
+            )
+            
+            return func.HttpResponse(
+                json.dumps({
+                    'status': 'success' if success else 'error',
+                    'message': f'Batch update {"completed" if success else "failed"}',
+                    'batch_execution_id': batch_execution_id,
+                    'layer': layer,
+                    'workflows_updated': len(all_workflows),
+                    'timestamp': datetime.now()
+                }),
+                status_code=200 if success else 500,
+                headers={'Content-Type': 'application/json'}
+            )
         else:
             logging.error(f"❌ Invalid action received: {action}")
             return func.HttpResponse(
                 json.dumps({
                     "error": "Invalid action",
-                    "valid_actions": ["initialize_batch", "trigger_workflows", "trigger_single_workflow"],
+                    "valid_actions": ["initialize_batch", "trigger_workflows", "trigger_single_workflow", "batch_update_layer_workflows"],
                     "received_action": action
                 }),
                 status_code=400,
@@ -77,6 +541,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info(f"📊 Total request processing time: {processing_time:.3f}s")
         logging.info("🏁 BATCH INITIATOR - REQUEST COMPLETED")
         logging.info("=" * 80)
+
+
+
 
 def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
     """
@@ -338,41 +805,6 @@ def check_workflow_already_triggered_by_job_id(
         logging.error(f"❌ Error checking existing workflow triggers: {str(e)}")
         return None  # If we can't check, allow the trigger to proceed
 
-def get_databricks_run_id_from_batch_log(batch_execution_id: str, job_id: str) -> Optional[int]:
-    """
-    NEW: Try to retrieve databricks_run_id from batch_execution_log.error_message
-    """
-    try:
-        query = """
-            SELECT error_message 
-            FROM beliv_prd.synexis.batch_execution_log 
-            WHERE batch_execution_id = ?
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(query, (batch_execution_id,))
-                result = cursor.fetchone()
-                
-                if result and result[0]:
-                    error_message = result[0]
-                    try:
-                        # Try to parse as JSON
-                        if error_message.startswith('{'):
-                            data = json.loads(error_message)
-                            triggered_workflows = data.get('triggered_workflows', {})
-                            job_info = triggered_workflows.get(str(job_id))
-                            if job_info:
-                                return job_info.get('databricks_run_id')
-                    except json.JSONDecodeError:
-                        pass
-                        
-        return None
-        
-    except Exception as e:
-        logging.error(f"❌ Error getting databricks_run_id from batch log: {str(e)}")
-        return None
-
 def trigger_single_workflow_with_database_tracking(
     workflow: dict, 
     batch_execution_id: str, 
@@ -466,72 +898,6 @@ def trigger_single_workflow_with_database_tracking(
             "error": error_msg,
             "error_type": "unexpected_error"
         }
-
-def store_databricks_run_id_in_batch_log(
-    batch_execution_id: str,
-    job_id: str,
-    workflow_name: str,
-    databricks_run_id: int
-) -> None:
-    """
-    FIXED: Store databricks_run_id in batch_execution_log.error_message as JSON
-    This allows us to track which workflows were triggered without schema changes
-    """
-    try:
-        logging.info("📝 STORING DATABRICKS RUN ID IN BATCH LOG")
-        logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        logging.info(f"   🆔 Job ID: {job_id}")
-        logging.info(f"   🎯 Databricks Run ID: {databricks_run_id}")
-        
-        # Get existing error_message
-        select_query = """
-            SELECT error_message 
-            FROM beliv_prd.synexis.batch_execution_log 
-            WHERE batch_execution_id = ?
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(select_query, (batch_execution_id,))
-                result = cursor.fetchone()
-                
-                existing_data = {}
-                if result and result[0]:
-                    try:
-                        if result[0].startswith('{'):
-                            existing_data = json.loads(result[0])
-                    except json.JSONDecodeError:
-                        # Keep existing non-JSON error message in a different field
-                        existing_data = {"original_error": result[0]}
-                
-                # Add triggered workflow info
-                if 'triggered_workflows' not in existing_data:
-                    existing_data['triggered_workflows'] = {}
-                
-                existing_data['triggered_workflows'][str(job_id)] = {
-                    'workflow_name': workflow_name,
-                    'databricks_run_id': databricks_run_id,
-                    'trigger_time': datetime.now().isoformat()
-                }
-                
-                # Update error_message with the new data
-                update_query = """
-                    UPDATE beliv_prd.synexis.batch_execution_log 
-                    SET error_message = ?
-                    WHERE batch_execution_id = ?
-                """
-                
-                cursor.execute(update_query, (
-                    json.dumps(existing_data),
-                    batch_execution_id
-                ))
-                conn.commit()
-                
-                logging.info(f"✅ Stored databricks_run_id in batch log")
-                
-    except Exception as e:
-        logging.error(f"❌ Failed to store databricks_run_id in batch log: {str(e)}")
-        # Don't raise - this is for tracking purposes, workflow was already triggered
 
 def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
     """Get parameters from database view"""
@@ -715,28 +1081,6 @@ def trigger_databricks_job(workflow: dict, environment: str, params: dict, batch
     except Exception as e:
         logging.error(f"❌ Error triggering Databricks job: {str(e)}")
         raise
-
-def get_db_connection():
-    """Database connection helper"""
-    try:
-        logging.debug("🔗 Establishing connection to Databricks SQL Warehouse")
-        
-        server_hostname = SYNEXYS_DATABRICKS_SERVER_HOSTNAME
-        http_path = SYNEXYS_DATABRICKS_HTTP_PATH
-        token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
-
-        connection = sql.connect(
-            server_hostname=server_hostname, 
-            http_path=http_path, 
-            access_token=token
-        )
-        
-        logging.debug("✅ Database connection established successfully")
-        return connection
-        
-    except Exception as e:
-        logging.error(f"❌ Failed to establish database connection: {str(e)}")
-        rais
 
 
 
@@ -1232,12 +1576,15 @@ def record_workflow_execution(
     dependency_check_summary: Optional[str] = None
 ) -> None:
     """
-    Update workflow execution status in database.
-    Only updates existing records; never inserts new records.
+    ✅ FIXED: Update workflow execution status in database with better error handling
     """
     db_operation_start_time = time.time()
     
     try:
+        # ✅ ADDED: Input validation
+        if not all([batch_execution_id, workflow_name]) or not isinstance(run_id, (int, str)):
+            raise ValueError("Invalid parameters for record_workflow_execution")
+            
         logging.info("📝 UPDATING WORKFLOW EXECUTION RECORD")
         logging.info(f"   📝 Workflow: {workflow_name}")
         logging.info(f"   🆔 Run ID: {run_id}")
@@ -1266,7 +1613,7 @@ def record_workflow_execution(
                     error_message,
                     is_skipped_due_to_staleness,
                     dependency_check_summary,
-                    datetime.now(),
+                    get_utc_now(),  # ✅ FIXED: Consistent datetime
                     workflow_name,
                     batch_execution_id
                 ))
@@ -1288,6 +1635,7 @@ def record_workflow_execution(
         logging.error(f"   📊 Operation time: {db_operation_time:.3f}s")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise DatabaseError(f"Failed to update workflow execution: {str(e)}")
+
 
 def update_batch_execution_log(
     batch_execution_id: str,
