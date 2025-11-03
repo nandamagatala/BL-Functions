@@ -1,4 +1,5 @@
 import azure.functions as func
+import os
 import logging
 import json
 import requests
@@ -9,12 +10,19 @@ import databricks.sql as sql
 import time
 import traceback
 
+
 # Constants
-ENVIRONMENT = 'dev'
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.net'
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
-SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
+WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
+V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
+BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 SYNEXYS_JOB_RUN_HTTP_PATH = '/api/2.1/jobs/runs/get'
+
 
 class WorkflowStatus(Enum):
     RUNNING = 'Running'
@@ -400,7 +408,7 @@ def get_workflow_execution_id(batch_execution_id, workflow_name) -> str:
         query = """
             SELECT 
                 workflow_execution_id
-            FROM beliv_prd.synexis.workflow_execution_log
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ? AND workflow_name = ?
         """
         
@@ -544,15 +552,15 @@ def get_running_workflows_for_batch_with_run_ids(req_body: dict, batch_execution
         
         # 🔧 FALLBACK: Get running workflows from database (without databricks_run_id)
         logging.info("   📋 No workflows in request payload - querying database for running workflows")
-        
-        base_query = """
+
+        base_query = f"""
             SELECT 
                 workflow_execution_id,
                 workflow_name,
                 start_time,
                 status,
                 last_updated_at
-            FROM beliv_prd.synexis.workflow_execution_log 
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ? 
               AND status = 'Running'
               AND start_time IS NOT NULL
@@ -882,15 +890,15 @@ def check_layer_completion_status(batch_execution_id: str, layer: str = None) ->
         logging.info(f"📊 CHECKING LAYER COMPLETION STATUS")
         logging.info(f"   🆔 Batch ID: {batch_execution_id}")
         logging.info(f"   🏷️  Layer: {layer}")
-        
-        query = """
+
+        query = f"""
             SELECT 
                 COUNT(*) as total_workflows,
                 SUM(CASE WHEN status = 'Success' THEN 1 ELSE 0 END) as completed_count,
                 SUM(CASE WHEN status = 'Failed' THEN 1 ELSE 0 END) as failed_count,
                 SUM(CASE WHEN status = 'Skipped' THEN 1 ELSE 0 END) as skipped_count,
                 SUM(CASE WHEN status = 'Running' THEN 1 ELSE 0 END) as running_count
-            FROM beliv_prd.synexis.workflow_execution_log 
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ?
         """
         
@@ -954,9 +962,8 @@ def update_batch_monitoring_status(
         logging.info(f"   🆔 Batch ID: {batch_execution_id}")
         logging.info(f"   🏷️  Layer: {layer}")
         logging.info(f"   📊 Completed: {completed_count}, Failed: {failed_count}, Running: {running_count}")
-        
-        query = """
-            UPDATE beliv_prd.synexis.batch_execution_log 
+        query = f"""
+            UPDATE {BATCH_EXECUTION_LOG}
             SET last_updated_at = ?
             WHERE batch_execution_id = ?
         """
@@ -987,9 +994,9 @@ def update_workflow_status(
         logging.info(f"   ⏰ End time: {end_time}")
         if error_message:
             logging.info(f"   ❌ Error: {error_message}")
-        
-        update_query = """
-            UPDATE beliv_prd.synexis.workflow_execution_log 
+
+        update_query = f"""
+            UPDATE {WORKFLOW_EXECUTION_LOG}
             SET 
                 status = ?,
                 end_time = ?,

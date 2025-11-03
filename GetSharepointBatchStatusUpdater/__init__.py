@@ -5,12 +5,19 @@ from datetime import datetime
 import databricks.sql as sql
 import traceback
 import time
+import os
 
 # Constants
-ENVIRONMENT = 'dev'
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.net'
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
-SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
+WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
+V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
+BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
     """
@@ -498,9 +505,9 @@ def update_batch_execution_with_layer_metrics(
         }
         
         # Check if there's an existing error message to preserve
-        check_query = """
+        check_query = f"""
             SELECT error_message 
-            FROM beliv_prd.synexis.batch_execution_log 
+            FROM {BATCH_EXECUTION_LOG} 
             WHERE batch_execution_id = ?
         """
         
@@ -525,8 +532,8 @@ def update_batch_execution_with_layer_metrics(
                 logging.info(f"   💬 Combined error message length: {len(combined_message)}")
                 
                 # FIXED: Update using only existing columns
-                update_query = """
-                    UPDATE beliv_prd.synexis.batch_execution_log 
+                update_query = f"""
+                    UPDATE {BATCH_EXECUTION_LOG}
                     SET error_message = ?
                     WHERE batch_execution_id = ?
                 """
@@ -589,9 +596,9 @@ def update_individual_workflow_status(
         
         # Check existing columns for workflow_execution_log table
         # Based on previous error, likely columns are: workflow_execution_id, batch_execution_id, workflow_name, status, start_time, end_time, error_message, last_updated_at
-        
-        update_query = """
-            UPDATE beliv_prd.synexis.workflow_execution_log 
+
+        update_query = f"""
+            UPDATE {WORKFLOW_EXECUTION_LOG}
             SET 
                 status = ?,
                 end_time = ?,
@@ -645,9 +652,8 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
         # Validate batch_execution_id format
         if not batch_execution_id or not batch_execution_id.startswith('BATCH_'):
             logging.warning(f"⚠️  Unexpected batch_execution_id format: {batch_execution_id}")
-        
-        query = """
-            SELECT 
+        query = f"""
+            SELECT
                 COUNT(*) as total_workflows,
                 SUM(CASE WHEN status = 'Success' THEN 1 ELSE 0 END) as successful_workflows,
                 SUM(CASE WHEN status = 'Failed' THEN 1 ELSE 0 END) as failed_workflows,
@@ -655,7 +661,7 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
                 SUM(CASE WHEN status = 'Running' THEN 1 ELSE 0 END) as still_running_workflows,
                 MIN(start_time) as batch_start_time,
                 MAX(COALESCE(end_time, last_updated_at)) as batch_end_time
-            FROM beliv_prd.synexis.workflow_execution_log 
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ?
         """
         
@@ -753,8 +759,8 @@ def finalize_batch_execution_log(
         
         # FIXED: Only use existing columns - removed failed_layer reference
         # Based on error message, available columns are: batch_name, end_time, failed_workflows, start_time, error_message
-        update_query = """
-            UPDATE beliv_prd.synexis.batch_execution_log 
+        update_query = f"""
+            UPDATE {BATCH_EXECUTION_LOG} 
             SET 
                 status = ?,
                 end_time = ?,

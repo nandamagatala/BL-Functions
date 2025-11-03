@@ -1,4 +1,5 @@
 import azure.functions as func
+import os
 import logging
 import json
 import time
@@ -9,10 +10,16 @@ from typing import List, Dict, Optional, Any
 import databricks.sql as sql
 
 # Constants
-ENVIRONMENT = 'dev'
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.net'
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
-SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
+WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
+V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
+BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
 
 # Logic App Configuration
 LOGIC_APP_URL = "https://synexysbatchprocessor-hwajd5gbazaphue9.eastus2-01.azurewebsites.net:443/api/ProcessBatchWithoutWorkflowExecutionId/triggers/manual/invoke"
@@ -206,7 +213,7 @@ def get_active_batch_configurations() -> List[Dict]:
     try:
         logging.info("📋 RETRIEVING ACTIVE BATCH CONFIGURATIONS")
         
-        query = """
+        query = f"""
             SELECT 
                 batch_id,
                 batch_name,
@@ -219,7 +226,7 @@ def get_active_batch_configurations() -> List[Dict]:
                 active_flag,
                 created_at,
                 updated_at
-            FROM beliv_prd.synexis.batch_config
+            FROM {BATCH_CONFIG_TABLE}
             WHERE active_flag = true
             ORDER BY batch_name
         """
@@ -277,7 +284,7 @@ def get_batch_config_by_id(batch_id: str) -> Optional[Dict]:
                 active_flag,
                 created_at,
                 updated_at
-            FROM beliv_prd.synexis.batch_config
+            FROM {BATCH_CONFIG_TABLE}
             WHERE batch_id = ?
         """
         
@@ -370,12 +377,12 @@ def get_last_successful_execution(batch_id: str) -> Optional[datetime]:
     """
     try:
         # Look for batches that started with this batch_id and completed successfully
-        query = """
+        query = f"""
             SELECT MAX(end_time)
-            FROM beliv_prd.synexis.batch_execution_log
+            FROM {BATCH_EXECUTION_LOG}
             WHERE batch_name = (
                 SELECT batch_name 
-                FROM beliv_prd.synexis.batch_config 
+                FROM {BATCH_CONFIG_TABLE}
                 WHERE batch_id = ?
             )
             AND status = 'Success'

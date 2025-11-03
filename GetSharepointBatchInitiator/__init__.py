@@ -1,4 +1,5 @@
 import azure.functions as func
+import os
 import logging
 import json
 import time
@@ -12,10 +13,17 @@ import databricks.sql as sql
 import requests
 
 # Constants
-ENVIRONMENT = 'dev'
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = 'adb-2702793180102599.19.azuredatabricks.net'
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = 'dapiaab2025d5b525ac13cbe25448bb2c03b-3'
-SYNEXYS_DATABRICKS_HTTP_PATH = '/sql/1.0/warehouses/87c4789c76dbf319'
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
+WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
+V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
+BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
+
 
 # ✅ ADDED: Custom exception classes
 class DatabaseError(Exception):
@@ -92,8 +100,8 @@ def store_databricks_run_id_in_batch_log_with_retry(
                 return False
             
             # Use MERGE operation for better concurrency handling
-            merge_query = """
-                MERGE INTO beliv_prd.synexis.batch_execution_log AS target
+            merge_query = f"""
+                MERGE INTO {BATCH_EXECUTION_LOG} AS target
                 USING (
                     SELECT 
                         ? as batch_execution_id,
@@ -163,9 +171,9 @@ def get_databricks_run_id_from_batch_log(batch_execution_id: str, job_id: str) -
             logging.error(f"❌ Invalid parameters: batch_execution_id={batch_execution_id}, job_id={job_id}")
             return None
             
-        query = """
+        query = f"""
             SELECT executed_workflows 
-            FROM beliv_prd.synexis.batch_execution_log 
+            FROM {BATCH_EXECUTION_LOG} 
             WHERE batch_execution_id = ?
         """
         
@@ -222,9 +230,9 @@ def store_databricks_run_id_in_batch_log(
         logging.info(f"   🎯 Databricks Run ID: {databricks_run_id}")
         
         # Get existing executed_workflows
-        select_query = """
+        select_query = f"""
             SELECT executed_workflows 
-            FROM beliv_prd.synexis.batch_execution_log 
+            FROM {BATCH_EXECUTION_LOG} 
             WHERE batch_execution_id = ?
         """
         
@@ -255,8 +263,8 @@ def store_databricks_run_id_in_batch_log(
                 }
                 
                 # Update executed_workflows with the new data
-                update_query = """
-                    UPDATE beliv_prd.synexis.batch_execution_log 
+                update_query = f"""
+                    UPDATE {BATCH_EXECUTION_LOG} 
                     SET executed_workflows = ?, last_updated_at = ?
                     WHERE batch_execution_id = ?
                 """
@@ -752,19 +760,21 @@ def check_workflow_already_triggered_by_job_id(
         else:
             workflows_to_check.append(f'wf_{workflow_name}')  # Add "wf_" prefix
         
-        query = """
+        # Build parameter placeholders for the IN clause safely
+        placeholders = ','.join(['?' for _ in workflows_to_check])
+        query = f"""
             SELECT 
                 workflow_execution_id,
                 workflow_name,
                 status,
                 start_time,
                 end_time
-            FROM beliv_prd.synexis.workflow_execution_log 
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ?
-            AND workflow_name IN ({})
+            AND workflow_name IN ({placeholders})
             ORDER BY start_time DESC
             LIMIT 1
-        """.format(','.join(['?' for _ in workflows_to_check]))
+        """
         
         query_params = [batch_execution_id] + workflows_to_check
         
@@ -909,9 +919,9 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
         logging.info(f"   🌐 Environment: {env}")
         logging.info(f"   📋 Task: {task_name if task_name else 'All tasks'}")
         
-        query = """
+        query = f"""
             SELECT task_name, final_params_map
-            FROM beliv_prd.synexis.v_resolved_params
+            FROM {V_RESOLVED_PARAMS}
             WHERE workflow_name = ? AND env = ?
         """
         
@@ -1309,8 +1319,8 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
     try:
         logging.info(f"📋 RETRIEVING BATCH CONFIGURATION")
         logging.info(f"   🆔 Batch ID: {batch_id}")
-        
-        query = """
+
+        query = f"""
             SELECT 
                 batch_id,
                 batch_name,
@@ -1321,7 +1331,7 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
                 retry_interval_minutes,
                 job_order,
                 active_flag
-            FROM beliv_prd.synexis.batch_config
+            FROM {BATCH_CONFIG_TABLE}
             WHERE batch_id = ? AND active_flag = true
         """
         
@@ -1513,12 +1523,12 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
             logging.warning(f"Unknown frequency '{frequency}', proceeding with execution")
             return False, None
         
-        query = """
+        query = f"""
             SELECT 
                 workflow_execution_id,
                 end_time,
                 TIMESTAMPDIFF(HOUR, end_time, NOW()) as hours_since_completion
-            FROM beliv_prd.synexis.workflow_execution_log 
+            FROM {WORKFLOW_EXECUTION_LOG}
             WHERE workflow_name = ? 
               AND status = ? 
               AND end_time IS NOT NULL
@@ -1592,8 +1602,8 @@ def record_workflow_execution(
         logging.info(f"   📊 Status: {status}")
         
         # Update existing record only
-        update_query = """
-            UPDATE beliv_prd.synexis.workflow_execution_log 
+        update_query = f"""
+            UPDATE {WORKFLOW_EXECUTION_LOG} 
             SET 
                 status = ?,
                 end_time = ?,
@@ -1662,8 +1672,8 @@ def update_batch_execution_log(
         
         if increment_counts:
             # Increment existing counts
-            update_query = """
-                UPDATE beliv_prd.synexis.batch_execution_log 
+            update_query = f"""
+                UPDATE {BATCH_EXECUTION_LOG} 
                 SET 
                     status = COALESCE(?, status),
                     end_time = COALESCE(?, end_time),
@@ -1676,8 +1686,8 @@ def update_batch_execution_log(
             """
         else:
             # Set absolute values
-            update_query = """
-                UPDATE beliv_prd.synexis.batch_execution_log 
+            update_query = f"""
+                UPDATE {BATCH_EXECUTION_LOG} 
                 SET 
                     status = COALESCE(?, status),
                     end_time = COALESCE(?, end_time),
@@ -1745,8 +1755,8 @@ def start_batch(batch_config: dict, workflows: list):
             with conn.cursor() as cursor:
                 # Insert batch record only
                 insert_start_time = time.time()
-                cursor.execute("""
-                    INSERT INTO beliv_prd.synexis.batch_execution_log
+                cursor.execute(f"""
+                    INSERT INTO {BATCH_EXECUTION_LOG}
                     (batch_execution_id, batch_name, start_time, status,
                      total_workflows, successful_workflows, failed_workflows,
                      skipped_workflows, last_updated_at)
