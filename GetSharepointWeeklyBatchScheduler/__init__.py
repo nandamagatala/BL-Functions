@@ -24,230 +24,133 @@ SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 LOGIC_APP_URL = os.environ.get("LOGIC_APP_URL")
 LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 
-# Weekly batch specific constants
-WEEKLY_FREQUENCY = "WEEKLY"
-WEEKLY_THRESHOLD_HOURS = 168  # 7 days
+# Monthly batch specific constants
+MONTHLY_FREQUENCY = "MONTHLY"
+MONTHLY_THRESHOLD_HOURS = 720  # 30 days (720 hours)
 
-
-app = func.FunctionApp()
-cron_schedule = os.getenv("SYNEXYS_BATCH_WEEKLY_CRON_SCHEDULE", "0 0 6 * * *") # Default: every day at 6 AM UTC
-@app.function_name(name="GetSharepointWeeklyBatchScheduler")
-@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
-
-
-
-class WeeklyBatchSchedulerError(Exception):
-    """Custom exception for weekly batch scheduler errors"""
-    pass
-
-def main(req: func.HttpRequest) -> func.HttpResponse:
+def main(timer: func.TimerRequest) -> None:
     """
-    Azure Function to schedule and trigger ONE WEEKLY batch at a time
+    ✅ FIXED: Timer-triggered Azure Function for monthly batch scheduling
+    Changed from HTTP trigger to timer trigger with proper parameter types
     """
     request_start_time = time.time()
     
+    # ✅ FIXED: Timer-specific logic instead of HTTP request handling
+    utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
+    
+    if timer.past_due:
+        logging.warning('⚠️  The monthly batch timer trigger is past due!')
+    
     try:
         logging.info("=" * 80)
-        logging.info("🌅 WEEKLY BATCH SCHEDULER - REQUEST STARTED")
-        logging.info(f"📅 Current timestamp: {datetime.now(timezone.utc).isoformat()}")
-        logging.info(f"🎯 Processing WEEKLY frequency batches - ONE BATCH ONLY")
+        logging.info("🗓️  MONTHLY BATCH SCHEDULER - TIMER TRIGGERED")
+        logging.info(f"📅 Current timestamp: {utc_timestamp}")
+        logging.info(f"🎯 Processing MONTHLY frequency batches - ONE BATCH ONLY")
+        logging.info(f"⏰ Timer past due: {timer.past_due}")
+        logging.info(f"📊 Threshold: {MONTHLY_THRESHOLD_HOURS} hours (30 days)")
         
-        # Check if this is a manual trigger with specific batch_id
-        manual_batch_id = None
-        try:
-            req_body = req.get_json()
-            if req_body:
-                manual_batch_id = req_body.get('batch_id')
-                logging.info(f"🎯 Manual trigger detected for batch_id: {manual_batch_id}")
-        except (ValueError, TypeError):
-            # No JSON body or empty body - proceed with scheduled execution
-            pass
-        
-        if manual_batch_id:
-            # Manual execution for specific weekly batch
-            triggered_batch = trigger_specific_weekly_batch(manual_batch_id)
-        else:
-            # Scheduled execution - find ONE weekly batch due for execution
-            triggered_batch = schedule_and_trigger_next_weekly_batch()
+        # ✅ FIXED: Only scheduled execution for timer trigger
+        triggered_batch = schedule_and_trigger_next_monthly_batch()
         
         processing_time = time.time() - request_start_time
         
-        # Format response for single batch
+        # ✅ FIXED: Log results instead of returning HTTP response
         if triggered_batch:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "WEEKLY",
-                "triggered_batch": triggered_batch,
-                "batch_triggered": triggered_batch.get('success', False),
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": WEEKLY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"✅ MONTHLY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
+            logging.info(f"   📊 Monthly batch triggered: {triggered_batch.get('success', False)}")
+            logging.info(f"   🆔 Batch ID: {triggered_batch.get('batch_id', 'N/A')}")
+            logging.info(f"   🏷️  Batch Name: {triggered_batch.get('batch_name', 'N/A')}")
+            logging.info(f"   🔄 Trigger Type: {triggered_batch.get('trigger_type', 'timer_scheduled')}")
         else:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "WEEKLY",
-                "triggered_batch": None,
-                "batch_triggered": False,
-                "message": "No weekly batches due for execution",
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": WEEKLY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"📭 No monthly batches were due for execution")
+            logging.info(f"   💡 Next check will occur on next timer trigger")
         
-        logging.info(f"✅ WEEKLY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
-        logging.info(f"   📊 Weekly batch triggered: {response_data['batch_triggered']}")
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
         
-        return func.HttpResponse(
-            json.dumps(response_data, indent=2),
-            status_code=200,
-            headers={"Content-Type": "application/json"}
-        )
-        
     except Exception as e:
         processing_time = time.time() - request_start_time
-        logging.error(f"❌ WEEKLY BATCH SCHEDULER ERROR: {str(e)}")
+        logging.error(f"❌ MONTHLY BATCH SCHEDULER ERROR: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Processing time: {processing_time:.3f}s")
         
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "frequency_type": "WEEKLY",
-                "error_type": "weekly_batch_scheduler_error",
-                "message": str(e),
-                "processing_time_seconds": round(processing_time, 3),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "execution_mode": "single_batch"
-            }),
-            status_code=500,
-            headers={"Content-Type": "application/json"}
-        )
+        # ✅ FIXED: Raise exception instead of returning HTTP error response
+        raise MonthlyBatchSchedulerError(f"Monthly batch scheduler failed: {str(e)}")
 
-def trigger_specific_weekly_batch(batch_id: str) -> Optional[Dict]:
-    """
-    Trigger a specific weekly batch manually
-    """
-    try:
-        logging.info(f"🎯 TRIGGERING SPECIFIC WEEKLY BATCH: {batch_id}")
-        
-        # Get the specific batch configuration and verify it's a weekly batch
-        batch_config = get_weekly_batch_config_by_id(batch_id)
-        
-        if not batch_config:
-            raise WeeklyBatchSchedulerError(f"Weekly batch configuration not found for batch_id: {batch_id}")
-        
-        if not batch_config.get('active_flag', False):
-            raise WeeklyBatchSchedulerError(f"Weekly batch {batch_id} is not active")
-        
-        # Verify it's actually a weekly batch
-        if batch_config.get('frequency', '').upper() != WEEKLY_FREQUENCY:
-            raise WeeklyBatchSchedulerError(f"Batch {batch_id} is not a weekly batch (frequency: {batch_config.get('frequency')})")
-        
-        # Check if batch is currently running
-        if is_weekly_batch_currently_running(batch_id):
-            logging.warning(f"⚠️  Weekly batch {batch_id} is already running")
-            return {
-                'batch_id': batch_id,
-                'batch_name': batch_config.get('batch_name', 'Unknown'),
-                'frequency': 'WEEKLY',
-                'success': False,
-                'error': 'Batch is already running',
-                'trigger_type': 'manual',
-                'status': 'already_running'
-            }
-        
-        # Trigger the weekly batch regardless of schedule
-        trigger_result = trigger_logic_app_for_weekly_batch(batch_config)
-        return trigger_result
-            
-    except Exception as e:
-        logging.error(f"❌ Error triggering specific weekly batch {batch_id}: {str(e)}")
-        return {
-            'batch_id': batch_id,
-            'batch_name': 'Unknown',
-            'frequency': 'WEEKLY',
-            'success': False,
-            'error': str(e),
-            'trigger_type': 'manual'
-        }
+class MonthlyBatchSchedulerError(Exception):
+    """Custom exception for monthly batch scheduler errors"""
+    pass
 
-def schedule_and_trigger_next_weekly_batch() -> Optional[Dict]:
+def schedule_and_trigger_next_monthly_batch() -> Optional[Dict]:
     """
-    Find and trigger the NEXT weekly batch that is due for execution (only one)
+    Find and trigger the NEXT monthly batch that is due for execution (only one)
     Priority: Earliest last execution time, then alphabetical by batch name
     """
     try:
-        logging.info("🌅 STARTING WEEKLY BATCH EXECUTION CHECK - SINGLE BATCH MODE")
+        logging.info("🗓️  STARTING MONTHLY BATCH EXECUTION CHECK - SINGLE BATCH MODE")
         
-        # Get the next weekly batch due for execution
-        next_weekly_batch = get_next_due_weekly_batch()
+        # Get the next monthly batch due for execution
+        next_monthly_batch = get_next_due_monthly_batch()
         
-        if not next_weekly_batch:
-            logging.info("📭 No weekly batches are due for execution at this time")
+        if not next_monthly_batch:
+            logging.info("📭 No monthly batches are due for execution at this time")
             return None
         
-        batch_id = next_weekly_batch['batch_id']
-        batch_name = next_weekly_batch['batch_name']
+        batch_id = next_monthly_batch['batch_id']
+        batch_name = next_monthly_batch['batch_name']
         
-        logging.info(f"🎯 SELECTED WEEKLY BATCH FOR EXECUTION: {batch_id} ({batch_name})")
+        logging.info(f"🎯 SELECTED MONTHLY BATCH FOR EXECUTION: {batch_id} ({batch_name})")
         
         # Double-check if batch is currently running
-        if is_weekly_batch_currently_running(batch_id):
-            logging.warning(f"⚠️  Selected weekly batch {batch_id} is already running, skipping")
+        if is_monthly_batch_currently_running(batch_id):
+            logging.warning(f"⚠️  Selected monthly batch {batch_id} is already running, skipping")
             return {
                 'batch_id': batch_id,
                 'batch_name': batch_name,
-                'frequency': 'WEEKLY',
+                'frequency': 'MONTHLY',
                 'success': False,
                 'error': 'Batch is already running',
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'status': 'already_running'
             }
         
-        # Trigger the selected weekly batch
+        # Trigger the selected monthly batch
         try:
-            trigger_result = trigger_logic_app_for_weekly_batch(next_weekly_batch)
+            trigger_result = trigger_logic_app_for_monthly_batch(next_monthly_batch)
             
             if trigger_result['success']:
-                logging.info(f"✅ Successfully triggered weekly batch {batch_id}")
+                logging.info(f"✅ Successfully triggered monthly batch {batch_id}")
             else:
-                logging.error(f"❌ Failed to trigger weekly batch {batch_id}: {trigger_result['error']}")
+                logging.error(f"❌ Failed to trigger monthly batch {batch_id}: {trigger_result['error']}")
             
             return trigger_result
                 
         except Exception as e:
-            logging.error(f"❌ Error triggering weekly batch {batch_id}: {str(e)}")
+            logging.error(f"❌ Error triggering monthly batch {batch_id}: {str(e)}")
             return {
                 'batch_id': batch_id,
                 'batch_name': batch_name,
-                'frequency': 'WEEKLY',
+                'frequency': 'MONTHLY',
                 'success': False,
                 'error': str(e),
-                'trigger_type': 'scheduled'
+                'trigger_type': 'timer_scheduled'
             }
         
     except Exception as e:
-        logging.error(f"❌ Error in schedule_and_trigger_next_weekly_batch: {str(e)}")
-        raise WeeklyBatchSchedulerError(f"Failed to check and trigger next weekly batch: {str(e)}")
+        logging.error(f"❌ Error in schedule_and_trigger_next_monthly_batch: {str(e)}")
+        raise MonthlyBatchSchedulerError(f"Failed to check and trigger next monthly batch: {str(e)}")
 
-def get_next_due_weekly_batch() -> Optional[Dict]:
+def get_next_due_monthly_batch() -> Optional[Dict]:
     """
-    Get the next weekly batch that is due for execution
+    Get the next monthly batch that is due for execution
     Priority: Earliest last execution time, then alphabetical by batch name
     """
     try:
-        logging.info("🔍 FINDING NEXT DUE WEEKLY BATCH")
+        logging.info("🔍 FINDING NEXT DUE MONTHLY BATCH")
         
-        # Get all active weekly batch configurations with their last execution times
+        # ✅ FIXED: Updated query to use correct monthly threshold (720 hours)
         query = f"""
-            WITH weekly_batches AS (
+            WITH monthly_batches AS (
                 SELECT 
                     bc.batch_id,
                     bc.batch_name,
@@ -262,7 +165,7 @@ def get_next_due_weekly_batch() -> Optional[Dict]:
                     bc.updated_at
                 FROM {BATCH_CONFIG_TABLE} bc
                 WHERE bc.active_flag = true 
-                AND UPPER(bc.frequency) = 'WEEKLY'
+                AND UPPER(bc.frequency) = 'MONTHLY'
             ),
             last_executions AS (
                 SELECT 
@@ -274,25 +177,25 @@ def get_next_due_weekly_batch() -> Optional[Dict]:
                     AND bel.status = 'Success'
                     AND bel.end_time IS NOT NULL
                 WHERE bc.active_flag = true 
-                AND UPPER(bc.frequency) = 'WEEKLY'
+                AND UPPER(bc.frequency) = 'MONTHLY'
                 GROUP BY bc.batch_name
             )
             SELECT 
-                db.*,
+                mb.*,
                 COALESCE(le.last_execution_time, TIMESTAMP '1970-01-01 00:00:00') as last_execution_time,
                 CASE 
                     WHEN le.last_execution_time IS NULL THEN 999999
                     ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP())
                 END as hours_since_last_execution
-            FROM weekly_batches db
-            LEFT JOIN last_executions le ON db.batch_name = le.batch_name
+            FROM monthly_batches mb
+            LEFT JOIN last_executions le ON mb.batch_name = le.batch_name
             WHERE CASE 
                 WHEN le.last_execution_time IS NULL THEN TRUE
-                ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP()) >= 24
+                ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP()) >= {MONTHLY_THRESHOLD_HOURS}
             END
             ORDER BY 
                 hours_since_last_execution DESC,
-                db.batch_name ASC
+                mb.batch_name ASC
             LIMIT 1
         """
         
@@ -306,7 +209,7 @@ def get_next_due_weekly_batch() -> Optional[Dict]:
                 logging.info(f"⚡ Query executed in {query_time:.3f}s")
                 
                 if not row:
-                    logging.info("📭 No weekly batches are due for execution")
+                    logging.info("📭 No monthly batches are due for execution")
                     return None
                 
                 batch_config = {
@@ -325,29 +228,29 @@ def get_next_due_weekly_batch() -> Optional[Dict]:
                     'hours_since_last_execution': row[12]
                 }
                 
-                logging.info(f"🎯 Selected weekly batch: {batch_config['batch_id']} ({batch_config['batch_name']})")
+                logging.info(f"🎯 Selected monthly batch: {batch_config['batch_id']} ({batch_config['batch_name']})")
                 logging.info(f"   ⏰ Hours since last execution: {batch_config['hours_since_last_execution']}")
                 logging.info(f"   📅 Last execution: {batch_config['last_execution_time']}")
                 
                 return batch_config
                 
     except Exception as e:
-        logging.error(f"❌ Error getting next due weekly batch: {str(e)}")
-        raise WeeklyBatchSchedulerError(f"Failed to get next due weekly batch: {str(e)}")
+        logging.error(f"❌ Error getting next due monthly batch: {str(e)}")
+        raise MonthlyBatchSchedulerError(f"Failed to get next due monthly batch: {str(e)}")
 
-def is_weekly_batch_currently_running(batch_id: str) -> bool:
+def is_monthly_batch_currently_running(batch_id: str) -> bool:
     """
-    Check if a weekly batch is currently running
+    Check if a monthly batch is currently running
     """
     try:
-        logging.info(f"🔍 CHECKING IF WEEKLY BATCH IS RUNNING: {batch_id}")
+        logging.info(f"🔍 CHECKING IF MONTHLY BATCH IS RUNNING: {batch_id}")
         
         query = f"""
             SELECT COUNT(*)
             FROM {BATCH_EXECUTION_LOG} bel
             JOIN {BATCH_CONFIG_TABLE} bc ON bel.batch_name = bc.batch_name
             WHERE bc.batch_id = ?
-            AND bc.frequency = 'WEEKLY'
+            AND UPPER(bc.frequency) = 'MONTHLY'
             AND bel.status IN ('Running', 'Pending', 'Triggered')
             AND bel.end_time IS NULL
         """
@@ -366,16 +269,16 @@ def is_weekly_batch_currently_running(batch_id: str) -> bool:
                 return is_running
                 
     except Exception as e:
-        logging.error(f"❌ Error checking if weekly batch {batch_id} is running: {str(e)}")
+        logging.error(f"❌ Error checking if monthly batch {batch_id} is running: {str(e)}")
         # On error, assume it's not running to allow execution
         return False
 
-def get_weekly_batch_config_by_id(batch_id: str) -> Optional[Dict]:
+def get_monthly_batch_config_by_id(batch_id: str) -> Optional[Dict]:
     """
-    Get specific weekly batch configuration by batch_id
+    Get specific monthly batch configuration by batch_id
     """
     try:
-        logging.info(f"📋 RETRIEVING WEEKLY BATCH CONFIG FOR: {batch_id}")
+        logging.info(f"📋 RETRIEVING MONTHLY BATCH CONFIG FOR: {batch_id}")
         
         query = f"""
             SELECT 
@@ -392,7 +295,7 @@ def get_weekly_batch_config_by_id(batch_id: str) -> Optional[Dict]:
                 updated_at
             FROM {BATCH_CONFIG_TABLE}
             WHERE batch_id = ? 
-            AND UPPER(frequency) = 'WEEKLY'
+            AND UPPER(frequency) = 'MONTHLY'
         """
         
         with get_db_connection() as conn:
@@ -401,7 +304,7 @@ def get_weekly_batch_config_by_id(batch_id: str) -> Optional[Dict]:
                 row = cursor.fetchone()
                 
                 if not row:
-                    logging.warning(f"⚠️  No weekly batch configuration found for batch_id: {batch_id}")
+                    logging.warning(f"⚠️  No monthly batch configuration found for batch_id: {batch_id}")
                     return None
                 
                 batch_config = {
@@ -418,16 +321,16 @@ def get_weekly_batch_config_by_id(batch_id: str) -> Optional[Dict]:
                     'updated_at': row[10]
                 }
                 
-                logging.info(f"✅ Retrieved weekly batch config for {batch_id}")
+                logging.info(f"✅ Retrieved monthly batch config for {batch_id}")
                 return batch_config
                 
     except Exception as e:
-        logging.error(f"❌ Error retrieving weekly batch config for {batch_id}: {str(e)}")
+        logging.error(f"❌ Error retrieving monthly batch config for {batch_id}: {str(e)}")
         return None
 
-def trigger_logic_app_for_weekly_batch(batch_config: Dict) -> Dict:
+def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
     """
-    Trigger the Logic App processBatch with the weekly batch configuration
+    Trigger the Logic App processBatch with the monthly batch configuration
     """
     trigger_start = time.time()
     
@@ -435,19 +338,22 @@ def trigger_logic_app_for_weekly_batch(batch_config: Dict) -> Dict:
         batch_id = batch_config['batch_id']
         batch_name = batch_config['batch_name']
         
-        logging.info(f"🚀 TRIGGERING LOGIC APP FOR WEEKLY BATCH: {batch_id}")
+        logging.info(f"🚀 TRIGGERING LOGIC APP FOR MONTHLY BATCH: {batch_id}")
         logging.info(f"   🏷️  Batch Name: {batch_name}")
-        logging.info(f"   📅 Frequency: WEEKLY")
+        logging.info(f"   📅 Frequency: MONTHLY")
         logging.info(f"   🔄 Single batch execution mode")
+        logging.info(f"   ⏰ Triggered by: Timer")
         
-        # Prepare payload for Logic App
+        # ✅ FIXED: Updated payload for timer trigger
         payload = {
             "batch_id": batch_id,
-            "frequency": "WEEKLY",
-            "triggered_by": "weekly_batch_scheduler",
+            "frequency": "MONTHLY",
+            "triggered_by": "monthly_batch_scheduler_timer",
             "scheduled_execution": True,
             "execution_mode": "single_batch",
-            "priority_selected": True
+            "priority_selected": True,
+            "trigger_timestamp": datetime.now(timezone.utc).isoformat(),
+            "threshold_hours": MONTHLY_THRESHOLD_HOURS
         }
         
         # Logic App trigger URL
@@ -470,21 +376,21 @@ def trigger_logic_app_for_weekly_batch(batch_config: Dict) -> Dict:
         trigger_time = time.time() - trigger_start
         
         if response.status_code in [200, 202]:
-            logging.info(f"   ✅ Logic App triggered successfully for weekly batch")
+            logging.info(f"   ✅ Logic App triggered successfully for monthly batch")
             logging.info(f"   📊 Response status: {response.status_code}")
             logging.info(f"   ⚡ Trigger time: {trigger_time:.3f}s")
             
             return {
                 'batch_id': batch_id,
                 'batch_name': batch_name,
-                'frequency': 'WEEKLY',
+                'frequency': 'MONTHLY',
                 'success': True,
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
                 'logic_app_response': response.text[:500] if response.text else "No response body",
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'weekly_batch_scheduler',
+                'scheduler_type': 'monthly_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
         else:
@@ -494,62 +400,62 @@ def trigger_logic_app_for_weekly_batch(batch_config: Dict) -> Dict:
             return {
                 'batch_id': batch_id,
                 'batch_name': batch_name,
-                'frequency': 'WEEKLY',
+                'frequency': 'MONTHLY',
                 'success': False,
                 'error': error_msg,
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'weekly_batch_scheduler',
+                'scheduler_type': 'monthly_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
             
     except requests.exceptions.Timeout:
         trigger_time = time.time() - trigger_start
-        error_msg = "Logic App request timed out for weekly batch"
+        error_msg = "Logic App request timed out for monthly batch"
         logging.error(f"   ⏰ {error_msg}")
         
         return {
             'batch_id': batch_config['batch_id'],
             'batch_name': batch_config['batch_name'],
-            'frequency': 'WEEKLY',
+            'frequency': 'MONTHLY',
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'weekly_batch_scheduler',
+            'scheduler_type': 'monthly_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
         
     except Exception as e:
         trigger_time = time.time() - trigger_start
-        error_msg = f"Error triggering Logic App for weekly batch: {str(e)}"
+        error_msg = f"Error triggering Logic App for monthly batch: {str(e)}"
         logging.error(f"   ❌ {error_msg}")
         
         return {
             'batch_id': batch_config['batch_id'],
             'batch_name': batch_config['batch_name'],
-            'frequency': 'WEEKLY',
+            'frequency': 'MONTHLY',
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'weekly_batch_scheduler',
+            'scheduler_type': 'monthly_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
 
-def get_weekly_batch_summary() -> Dict:
+def get_monthly_batch_summary() -> Dict:
     """
-    Get summary information about weekly batches for monitoring
+    Get summary information about monthly batches for monitoring
     """
     try:
-        logging.info("📊 GENERATING WEEKLY BATCH SUMMARY")
+        logging.info("📊 GENERATING MONTHLY BATCH SUMMARY")
         
         summary_query = f"""
-            WITH weekly_batches AS (
+            WITH monthly_batches AS (
                 SELECT 
                     bc.*,
                     COALESCE(
@@ -561,15 +467,15 @@ def get_weekly_batch_summary() -> Dict:
                         TIMESTAMP '1970-01-01 00:00:00'
                     ) as last_execution_time
                 FROM {BATCH_CONFIG_TABLE} bc
-                WHERE UPPER(bc.frequency) = 'WEEKLY'
+                WHERE UPPER(bc.frequency) = 'MONTHLY'
             )
             SELECT 
-                COUNT(*) as total_weekly_batches,
-                COUNT(CASE WHEN active_flag = true THEN 1 END) as active_weekly_batches,
-                COUNT(CASE WHEN active_flag = false THEN 1 END) as inactive_weekly_batches,
-                COUNT(CASE WHEN active_flag = true AND DATEDIFF(HOUR, last_execution_time, CURRENT_TIMESTAMP()) >= 24 THEN 1 END) as due_for_execution,
+                COUNT(*) as total_monthly_batches,
+                COUNT(CASE WHEN active_flag = true THEN 1 END) as active_monthly_batches,
+                COUNT(CASE WHEN active_flag = false THEN 1 END) as inactive_monthly_batches,
+                COUNT(CASE WHEN active_flag = true AND DATEDIFF(HOUR, last_execution_time, CURRENT_TIMESTAMP()) >= {MONTHLY_THRESHOLD_HOURS} THEN 1 END) as due_for_execution,
                 MAX(updated_at) as last_config_update
-            FROM weekly_batches
+            FROM monthly_batches
         """
         
         with get_db_connection() as conn:
@@ -579,36 +485,36 @@ def get_weekly_batch_summary() -> Dict:
                 
                 if result:
                     summary = {
-                        'total_weekly_batches': result[0] or 0,
-                        'active_weekly_batches': result[1] or 0,
-                        'inactive_weekly_batches': result[2] or 0,
+                        'total_monthly_batches': result[0] or 0,
+                        'active_monthly_batches': result[1] or 0,
+                        'inactive_monthly_batches': result[2] or 0,
                         'due_for_execution': result[3] or 0,
                         'last_config_update': result[4].isoformat() if result[4] else None,
-                        'frequency_type': 'WEEKLY',
-                        'threshold_hours': WEEKLY_THRESHOLD_HOURS,
+                        'frequency_type': 'MONTHLY',
+                        'threshold_hours': MONTHLY_THRESHOLD_HOURS,
                         'execution_mode': 'single_batch'
                     }
                     
-                    logging.info(f"   📊 Weekly batch summary: {summary}")
+                    logging.info(f"   📊 Monthly batch summary: {summary}")
                     return summary
                 
                 return {
-                    'total_weekly_batches': 0,
-                    'active_weekly_batches': 0,
-                    'inactive_weekly_batches': 0,
+                    'total_monthly_batches': 0,
+                    'active_monthly_batches': 0,
+                    'inactive_monthly_batches': 0,
                     'due_for_execution': 0,
                     'last_config_update': None,
-                    'frequency_type': 'WEEKLY',
-                    'threshold_hours': WEEKLY_THRESHOLD_HOURS,
+                    'frequency_type': 'MONTHLY',
+                    'threshold_hours': MONTHLY_THRESHOLD_HOURS,
                     'execution_mode': 'single_batch'
                 }
                 
     except Exception as e:
-        logging.error(f"❌ Error generating weekly batch summary: {str(e)}")
+        logging.error(f"❌ Error generating monthly batch summary: {str(e)}")
         return {
             'error': str(e),
-            'frequency_type': 'WEEKLY',
-            'threshold_hours': WEEKLY_THRESHOLD_HOURS,
+            'frequency_type': 'MONTHLY',
+            'threshold_hours': MONTHLY_THRESHOLD_HOURS,
             'execution_mode': 'single_batch'
         }
 
@@ -620,7 +526,7 @@ def get_db_connection():
         logging.debug("🔗 Establishing connection to Databricks SQL Warehouse")
         
         if not all([SYNEXYS_DATABRICKS_SERVER_HOSTNAME, SYNEXYS_DATABRICKS_ACCESS_TOKEN, SYNEXYS_DATABRICKS_HTTP_PATH]):
-            raise WeeklyBatchSchedulerError("Missing required Databricks connection parameters")
+            raise MonthlyBatchSchedulerError("Missing required Databricks connection parameters")
         
         connection = sql.connect(
             server_hostname=SYNEXYS_DATABRICKS_SERVER_HOSTNAME,
@@ -635,4 +541,4 @@ def get_db_connection():
         
     except Exception as e:
         logging.error(f"❌ Failed to establish database connection: {str(e)}")
-        raise WeeklyBatchSchedulerError(f"Database connection failed: {str(e)}")
+        raise MonthlyBatchSchedulerError(f"Database connection failed: {str(e)}")

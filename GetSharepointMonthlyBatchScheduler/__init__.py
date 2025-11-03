@@ -26,86 +26,48 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 
 # Monthly batch specific constants
 MONTHLY_FREQUENCY = "MONTHLY"
-MONTHLY_THRESHOLD_HOURS = 720  # 30 days
+MONTHLY_THRESHOLD_HOURS = 720  # 30 days (720 hours)
 
-app = func.FunctionApp()
-cron_schedule = os.getenv("SYNEXYS_BATCH_MONTHLY_CRON_SCHEDULE", "0 0 5 * * *") # Default: every day at 5 AM UTC
-@app.function_name(name="GetSharepointMonthlyBatchScheduler")
-@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
 
-class MonthlyBatchSchedulerError(Exception):
-    """Custom exception for monthly batch scheduler errors"""
-    pass
-
-def main(req: func.HttpRequest) -> func.HttpResponse:
+def main(timer: func.TimerRequest) -> None:
     """
-    Azure Function to schedule and trigger ONE MONTHLY batch at a time
+    ✅ FIXED: Timer-triggered Azure Function for monthly batch scheduling
+    Changed from HTTP trigger to timer trigger with proper parameter types
     """
     request_start_time = time.time()
     
+    # ✅ FIXED: Timer-specific logic instead of HTTP request handling
+    utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
+    
+    if timer.past_due:
+        logging.warning('⚠️  The monthly batch timer trigger is past due!')
+    
     try:
         logging.info("=" * 80)
-        logging.info("🌅 MONTHLY BATCH SCHEDULER - REQUEST STARTED")
-        logging.info(f"📅 Current timestamp: {datetime.now(timezone.utc).isoformat()}")
+        logging.info("🗓️  MONTHLY BATCH SCHEDULER - TIMER TRIGGERED")
+        logging.info(f"📅 Current timestamp: {utc_timestamp}")
         logging.info(f"🎯 Processing MONTHLY frequency batches - ONE BATCH ONLY")
+        logging.info(f"⏰ Timer past due: {timer.past_due}")
+        logging.info(f"📊 Threshold: {MONTHLY_THRESHOLD_HOURS} hours (30 days)")
         
-        # Check if this is a manual trigger with specific batch_id
-        manual_batch_id = None
-        try:
-            req_body = req.get_json()
-            if req_body:
-                manual_batch_id = req_body.get('batch_id')
-                logging.info(f"🎯 Manual trigger detected for batch_id: {manual_batch_id}")
-        except (ValueError, TypeError):
-            # No JSON body or empty body - proceed with scheduled execution
-            pass
-        
-        if manual_batch_id:
-            # Manual execution for specific monthly batch
-            triggered_batch = trigger_specific_monthly_batch(manual_batch_id)
-        else:
-            # Scheduled execution - find ONE monthly batch due for execution
-            triggered_batch = schedule_and_trigger_next_monthly_batch()
+        # ✅ FIXED: Only scheduled execution for timer trigger
+        triggered_batch = schedule_and_trigger_next_monthly_batch()
         
         processing_time = time.time() - request_start_time
         
-        # Format response for single batch
+        # ✅ FIXED: Log results instead of returning HTTP response
         if triggered_batch:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "MONTHLY",
-                "triggered_batch": triggered_batch,
-                "batch_triggered": triggered_batch.get('success', False),
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": MONTHLY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"✅ MONTHLY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
+            logging.info(f"   📊 Monthly batch triggered: {triggered_batch.get('success', False)}")
+            logging.info(f"   🆔 Batch ID: {triggered_batch.get('batch_id', 'N/A')}")
+            logging.info(f"   🏷️  Batch Name: {triggered_batch.get('batch_name', 'N/A')}")
+            logging.info(f"   🔄 Trigger Type: {triggered_batch.get('trigger_type', 'timer_scheduled')}")
         else:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "MONTHLY",
-                "triggered_batch": None,
-                "batch_triggered": False,
-                "message": "No monthly batches due for execution",
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": MONTHLY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"📭 No monthly batches were due for execution")
+            logging.info(f"   💡 Next check will occur on next timer trigger")
         
-        logging.info(f"✅ MONTHLY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
-        logging.info(f"   📊 Monthly batch triggered: {response_data['batch_triggered']}")
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
-        
-        return func.HttpResponse(
-            json.dumps(response_data, indent=2),
-            status_code=200,
-            headers={"Content-Type": "application/json"}
-        )
         
     except Exception as e:
         processing_time = time.time() - request_start_time
@@ -113,67 +75,12 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Processing time: {processing_time:.3f}s")
         
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "frequency_type": "MONTHLY",
-                "error_type": "monthly_batch_scheduler_error",
-                "message": str(e),
-                "processing_time_seconds": round(processing_time, 3),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "execution_mode": "single_batch"
-            }),
-            status_code=500,
-            headers={"Content-Type": "application/json"}
-        )
+        # ✅ FIXED: Raise exception instead of returning HTTP error response
+        raise MonthlyBatchSchedulerError(f"Monthly batch scheduler failed: {str(e)}")
 
-def trigger_specific_monthly_batch(batch_id: str) -> Optional[Dict]:
-    """
-    Trigger a specific monthly batch manually
-    """
-    try:
-        logging.info(f"🎯 TRIGGERING SPECIFIC MONTHLY BATCH: {batch_id}")
-        
-        # Get the specific batch configuration and verify it's a monthly batch
-        batch_config = get_monthly_batch_config_by_id(batch_id)
-        
-        if not batch_config:
-            raise MonthlyBatchSchedulerError(f"Monthly batch configuration not found for batch_id: {batch_id}")
-        
-        if not batch_config.get('active_flag', False):
-            raise MonthlyBatchSchedulerError(f"Monthly batch {batch_id} is not active")
-        
-        # Verify it's actually a monthly batch
-        if batch_config.get('frequency', '').upper() != MONTHLY_FREQUENCY:
-            raise MonthlyBatchSchedulerError(f"Batch {batch_id} is not a monthly batch (frequency: {batch_config.get('frequency')})")
-        
-        # Check if batch is currently running
-        if is_monthly_batch_currently_running(batch_id):
-            logging.warning(f"⚠️  Monthly batch {batch_id} is already running")
-            return {
-                'batch_id': batch_id,
-                'batch_name': batch_config.get('batch_name', 'Unknown'),
-                'frequency': 'MONTHLY',
-                'success': False,
-                'error': 'Batch is already running',
-                'trigger_type': 'manual',
-                'status': 'already_running'
-            }
-        
-        # Trigger the monthly batch regardless of schedule
-        trigger_result = trigger_logic_app_for_monthly_batch(batch_config)
-        return trigger_result
-            
-    except Exception as e:
-        logging.error(f"❌ Error triggering specific monthly batch {batch_id}: {str(e)}")
-        return {
-            'batch_id': batch_id,
-            'batch_name': 'Unknown',
-            'frequency': 'MONTHLY',
-            'success': False,
-            'error': str(e),
-            'trigger_type': 'manual'
-        }
+class MonthlyBatchSchedulerError(Exception):
+    """Custom exception for monthly batch scheduler errors"""
+    pass
 
 def schedule_and_trigger_next_monthly_batch() -> Optional[Dict]:
     """
@@ -181,7 +88,7 @@ def schedule_and_trigger_next_monthly_batch() -> Optional[Dict]:
     Priority: Earliest last execution time, then alphabetical by batch name
     """
     try:
-        logging.info("🌅 STARTING MONTHLY BATCH EXECUTION CHECK - SINGLE BATCH MODE")
+        logging.info("🗓️  STARTING MONTHLY BATCH EXECUTION CHECK - SINGLE BATCH MODE")
         
         # Get the next monthly batch due for execution
         next_monthly_batch = get_next_due_monthly_batch()
@@ -204,7 +111,7 @@ def schedule_and_trigger_next_monthly_batch() -> Optional[Dict]:
                 'frequency': 'MONTHLY',
                 'success': False,
                 'error': 'Batch is already running',
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'status': 'already_running'
             }
         
@@ -227,7 +134,7 @@ def schedule_and_trigger_next_monthly_batch() -> Optional[Dict]:
                 'frequency': 'MONTHLY',
                 'success': False,
                 'error': str(e),
-                'trigger_type': 'scheduled'
+                'trigger_type': 'timer_scheduled'
             }
         
     except Exception as e:
@@ -242,7 +149,7 @@ def get_next_due_monthly_batch() -> Optional[Dict]:
     try:
         logging.info("🔍 FINDING NEXT DUE MONTHLY BATCH")
         
-        # Get all active monthly batch configurations with their last execution times
+        # ✅ FIXED: Updated query to use correct monthly threshold (720 hours)
         query = f"""
             WITH monthly_batches AS (
                 SELECT 
@@ -275,21 +182,21 @@ def get_next_due_monthly_batch() -> Optional[Dict]:
                 GROUP BY bc.batch_name
             )
             SELECT 
-                db.*,
+                mb.*,
                 COALESCE(le.last_execution_time, TIMESTAMP '1970-01-01 00:00:00') as last_execution_time,
                 CASE 
                     WHEN le.last_execution_time IS NULL THEN 999999
                     ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP())
                 END as hours_since_last_execution
-            FROM monthly_batches db
-            LEFT JOIN last_executions le ON db.batch_name = le.batch_name
+            FROM monthly_batches mb
+            LEFT JOIN last_executions le ON mb.batch_name = le.batch_name
             WHERE CASE 
                 WHEN le.last_execution_time IS NULL THEN TRUE
-                ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP()) >= 24
+                ELSE DATEDIFF(HOUR, le.last_execution_time, CURRENT_TIMESTAMP()) >= {MONTHLY_THRESHOLD_HOURS}
             END
             ORDER BY 
                 hours_since_last_execution DESC,
-                db.batch_name ASC
+                mb.batch_name ASC
             LIMIT 1
         """
         
@@ -344,7 +251,7 @@ def is_monthly_batch_currently_running(batch_id: str) -> bool:
             FROM {BATCH_EXECUTION_LOG} bel
             JOIN {BATCH_CONFIG_TABLE} bc ON bel.batch_name = bc.batch_name
             WHERE bc.batch_id = ?
-            AND bc.frequency = 'MONTHLY'
+            AND UPPER(bc.frequency) = 'MONTHLY'
             AND bel.status IN ('Running', 'Pending', 'Triggered')
             AND bel.end_time IS NULL
         """
@@ -436,15 +343,18 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
         logging.info(f"   🏷️  Batch Name: {batch_name}")
         logging.info(f"   📅 Frequency: MONTHLY")
         logging.info(f"   🔄 Single batch execution mode")
+        logging.info(f"   ⏰ Triggered by: Timer")
         
-        # Prepare payload for Logic App
+        # ✅ FIXED: Updated payload for timer trigger
         payload = {
             "batch_id": batch_id,
             "frequency": "MONTHLY",
-            "triggered_by": "monthly_batch_scheduler",
+            "triggered_by": "monthly_batch_scheduler_timer",
             "scheduled_execution": True,
             "execution_mode": "single_batch",
-            "priority_selected": True
+            "priority_selected": True,
+            "trigger_timestamp": datetime.now(timezone.utc).isoformat(),
+            "threshold_hours": MONTHLY_THRESHOLD_HOURS
         }
         
         # Logic App trigger URL
@@ -479,9 +389,9 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
                 'logic_app_response': response.text[:500] if response.text else "No response body",
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'monthly_batch_scheduler',
+                'scheduler_type': 'monthly_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
         else:
@@ -496,9 +406,9 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
                 'error': error_msg,
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'monthly_batch_scheduler',
+                'scheduler_type': 'monthly_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
             
@@ -514,9 +424,9 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'monthly_batch_scheduler',
+            'scheduler_type': 'monthly_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
         
@@ -532,9 +442,9 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'monthly_batch_scheduler',
+            'scheduler_type': 'monthly_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
 
@@ -564,7 +474,7 @@ def get_monthly_batch_summary() -> Dict:
                 COUNT(*) as total_monthly_batches,
                 COUNT(CASE WHEN active_flag = true THEN 1 END) as active_monthly_batches,
                 COUNT(CASE WHEN active_flag = false THEN 1 END) as inactive_monthly_batches,
-                COUNT(CASE WHEN active_flag = true AND DATEDIFF(HOUR, last_execution_time, CURRENT_TIMESTAMP()) >= 24 THEN 1 END) as due_for_execution,
+                COUNT(CASE WHEN active_flag = true AND DATEDIFF(HOUR, last_execution_time, CURRENT_TIMESTAMP()) >= {MONTHLY_THRESHOLD_HOURS} THEN 1 END) as due_for_execution,
                 MAX(updated_at) as last_config_update
             FROM monthly_batches
         """
