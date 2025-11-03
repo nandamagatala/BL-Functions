@@ -28,86 +28,46 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 DAILY_FREQUENCY = "DAILY"
 DAILY_THRESHOLD_HOURS = 24
 
-
-app = func.FunctionApp()
-cron_schedule = os.getenv("SYNEXYS_BATCH_DAILY_CRON_SCHEDULE", "0 0 9 * * *") # Default: every day at 9 AM UTC
-@app.function_name(name="GetSharepointDailyBatchScheduler")
-@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
-
-
 class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
     pass
 
-def main(req: func.HttpRequest) -> func.HttpResponse:
+def main(mytimer: func.TimerRequest) -> None:
     """
-    Azure Function to schedule and trigger ONE DAILY batch at a time
+    ✅ FIXED: Timer-triggered Azure Function for daily batch scheduling
+    Parameter changed from 'req' to 'mytimer' to match function.json
     """
     request_start_time = time.time()
     
+    # Check if timer is past due
+    utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
+    
+    if mytimer.past_due:
+        logging.warning('⚠️  The timer trigger is past due!')
+    
     try:
         logging.info("=" * 80)
-        logging.info("🌅 DAILY BATCH SCHEDULER - REQUEST STARTED")
-        logging.info(f"📅 Current timestamp: {datetime.now(timezone.utc).isoformat()}")
+        logging.info("🌅 DAILY BATCH SCHEDULER - TIMER TRIGGERED")
+        logging.info(f"📅 Current timestamp: {utc_timestamp}")
         logging.info(f"🎯 Processing DAILY frequency batches - ONE BATCH ONLY")
+        logging.info(f"⏰ Timer past due: {mytimer.past_due}")
         
-        # Check if this is a manual trigger with specific batch_id
-        manual_batch_id = None
-        try:
-            req_body = req.get_json()
-            if req_body:
-                manual_batch_id = req_body.get('batch_id')
-                logging.info(f"🎯 Manual trigger detected for batch_id: {manual_batch_id}")
-        except (ValueError, TypeError):
-            # No JSON body or empty body - proceed with scheduled execution
-            pass
-        
-        if manual_batch_id:
-            # Manual execution for specific daily batch
-            triggered_batch = trigger_specific_daily_batch(manual_batch_id)
-        else:
-            # Scheduled execution - find ONE daily batch due for execution
-            triggered_batch = schedule_and_trigger_next_daily_batch()
+        # Execute scheduled daily batch logic
+        triggered_batch = schedule_and_trigger_next_daily_batch()
         
         processing_time = time.time() - request_start_time
         
-        # Format response for single batch
+        # Log the result
         if triggered_batch:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "DAILY",
-                "triggered_batch": triggered_batch,
-                "batch_triggered": triggered_batch.get('success', False),
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": DAILY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"✅ DAILY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
+            logging.info(f"   📊 Daily batch triggered: {triggered_batch.get('success', False)}")
+            logging.info(f"   🆔 Batch ID: {triggered_batch.get('batch_id', 'N/A')}")
+            logging.info(f"   🏷️  Batch Name: {triggered_batch.get('batch_name', 'N/A')}")
         else:
-            response_data = {
-                "status": "completed",
-                "frequency_type": "DAILY",
-                "triggered_batch": None,
-                "batch_triggered": False,
-                "message": "No daily batches due for execution",
-                "execution_timestamp": datetime.now(timezone.utc).isoformat(),
-                "processing_time_seconds": round(processing_time, 3),
-                "execution_type": "manual" if manual_batch_id else "scheduled",
-                "threshold_hours": DAILY_THRESHOLD_HOURS,
-                "execution_mode": "single_batch"
-            }
+            logging.info(f"📭 No daily batches were due for execution")
         
-        logging.info(f"✅ DAILY BATCH SCHEDULER COMPLETED SUCCESSFULLY")
-        logging.info(f"   📊 Daily batch triggered: {response_data['batch_triggered']}")
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
-        
-        return func.HttpResponse(
-            json.dumps(response_data, indent=2),
-            status_code=200,
-            headers={"Content-Type": "application/json"}
-        )
         
     except Exception as e:
         processing_time = time.time() - request_start_time
@@ -115,67 +75,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Processing time: {processing_time:.3f}s")
         
-        return func.HttpResponse(
-            json.dumps({
-                "status": "error",
-                "frequency_type": "DAILY",
-                "error_type": "daily_batch_scheduler_error",
-                "message": str(e),
-                "processing_time_seconds": round(processing_time, 3),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "execution_mode": "single_batch"
-            }),
-            status_code=500,
-            headers={"Content-Type": "application/json"}
-        )
-
-def trigger_specific_daily_batch(batch_id: str) -> Optional[Dict]:
-    """
-    Trigger a specific daily batch manually
-    """
-    try:
-        logging.info(f"🎯 TRIGGERING SPECIFIC DAILY BATCH: {batch_id}")
-        
-        # Get the specific batch configuration and verify it's a daily batch
-        batch_config = get_daily_batch_config_by_id(batch_id)
-        
-        if not batch_config:
-            raise DailyBatchSchedulerError(f"Daily batch configuration not found for batch_id: {batch_id}")
-        
-        if not batch_config.get('active_flag', False):
-            raise DailyBatchSchedulerError(f"Daily batch {batch_id} is not active")
-        
-        # Verify it's actually a daily batch
-        if batch_config.get('frequency', '').upper() != DAILY_FREQUENCY:
-            raise DailyBatchSchedulerError(f"Batch {batch_id} is not a daily batch (frequency: {batch_config.get('frequency')})")
-        
-        # Check if batch is currently running
-        if is_daily_batch_currently_running(batch_id):
-            logging.warning(f"⚠️  Daily batch {batch_id} is already running")
-            return {
-                'batch_id': batch_id,
-                'batch_name': batch_config.get('batch_name', 'Unknown'),
-                'frequency': 'DAILY',
-                'success': False,
-                'error': 'Batch is already running',
-                'trigger_type': 'manual',
-                'status': 'already_running'
-            }
-        
-        # Trigger the daily batch regardless of schedule
-        trigger_result = trigger_logic_app_for_daily_batch(batch_config)
-        return trigger_result
-            
-    except Exception as e:
-        logging.error(f"❌ Error triggering specific daily batch {batch_id}: {str(e)}")
-        return {
-            'batch_id': batch_id,
-            'batch_name': 'Unknown',
-            'frequency': 'DAILY',
-            'success': False,
-            'error': str(e),
-            'trigger_type': 'manual'
-        }
+        # For timer triggers, we don't return HTTP responses, just log errors
+        raise e
 
 def schedule_and_trigger_next_daily_batch() -> Optional[Dict]:
     """
@@ -206,7 +107,7 @@ def schedule_and_trigger_next_daily_batch() -> Optional[Dict]:
                 'frequency': 'DAILY',
                 'success': False,
                 'error': 'Batch is already running',
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'status': 'already_running'
             }
         
@@ -229,7 +130,7 @@ def schedule_and_trigger_next_daily_batch() -> Optional[Dict]:
                 'frequency': 'DAILY',
                 'success': False,
                 'error': str(e),
-                'trigger_type': 'scheduled'
+                'trigger_type': 'timer_scheduled'
             }
         
     except Exception as e:
@@ -369,61 +270,6 @@ def is_daily_batch_currently_running(batch_id: str) -> bool:
         # On error, assume it's not running to allow execution
         return False
 
-def get_daily_batch_config_by_id(batch_id: str) -> Optional[Dict]:
-    """
-    Get specific daily batch configuration by batch_id
-    """
-    try:
-        logging.info(f"📋 RETRIEVING DAILY BATCH CONFIG FOR: {batch_id}")
-        
-        query = f"""
-            SELECT 
-                batch_id,
-                batch_name,
-                frequency,
-                description,
-                max_parallel_jobs,
-                max_retry_count,
-                retry_interval_minutes,
-                job_order,
-                active_flag,
-                created_at,
-                updated_at
-            FROM {BATCH_CONFIG_TABLE}
-            WHERE batch_id = ? 
-            AND UPPER(frequency) = 'DAILY'
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(query, (batch_id,))
-                row = cursor.fetchone()
-                
-                if not row:
-                    logging.warning(f"⚠️  No daily batch configuration found for batch_id: {batch_id}")
-                    return None
-                
-                batch_config = {
-                    'batch_id': row[0],
-                    'batch_name': row[1],
-                    'frequency': row[2],
-                    'description': row[3],
-                    'max_parallel_jobs': row[4],
-                    'max_retry_count': row[5],
-                    'retry_interval_minutes': row[6],
-                    'job_order': row[7],
-                    'active_flag': row[8],
-                    'created_at': row[9],
-                    'updated_at': row[10]
-                }
-                
-                logging.info(f"✅ Retrieved daily batch config for {batch_id}")
-                return batch_config
-                
-    except Exception as e:
-        logging.error(f"❌ Error retrieving daily batch config for {batch_id}: {str(e)}")
-        return None
-
 def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
     """
     Trigger the Logic App processBatch with the daily batch configuration
@@ -438,15 +284,17 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
         logging.info(f"   🏷️  Batch Name: {batch_name}")
         logging.info(f"   📅 Frequency: DAILY")
         logging.info(f"   🔄 Single batch execution mode")
+        logging.info(f"   ⏰ Triggered by: Timer")
         
         # Prepare payload for Logic App
         payload = {
             "batch_id": batch_id,
             "frequency": "DAILY",
-            "triggered_by": "daily_batch_scheduler",
+            "triggered_by": "daily_batch_scheduler_timer",
             "scheduled_execution": True,
             "execution_mode": "single_batch",
-            "priority_selected": True
+            "priority_selected": True,
+            "trigger_timestamp": datetime.now(timezone.utc).isoformat()
         }
         
         # Logic App trigger URL
@@ -481,9 +329,9 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
                 'logic_app_response': response.text[:500] if response.text else "No response body",
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'daily_batch_scheduler',
+                'scheduler_type': 'daily_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
         else:
@@ -498,9 +346,9 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
                 'error': error_msg,
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
-                'trigger_type': 'scheduled',
+                'trigger_type': 'timer_scheduled',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
-                'scheduler_type': 'daily_batch_scheduler',
+                'scheduler_type': 'daily_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
             
@@ -516,9 +364,9 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'daily_batch_scheduler',
+            'scheduler_type': 'daily_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
         
@@ -534,80 +382,9 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
             'success': False,
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
-            'trigger_type': 'scheduled',
+            'trigger_type': 'timer_scheduled',
             'timestamp': datetime.now(timezone.utc).isoformat(),
-            'scheduler_type': 'daily_batch_scheduler',
-            'execution_mode': 'single_batch'
-        }
-
-def get_daily_batch_summary() -> Dict:
-    """
-    Get summary information about daily batches for monitoring
-    """
-    try:
-        logging.info("📊 GENERATING DAILY BATCH SUMMARY")
-        
-        summary_query = f"""
-            WITH daily_batches AS (
-                SELECT 
-                    bc.*,
-                    COALESCE(
-                        (SELECT MAX(bel.end_time) 
-                         FROM {BATCH_EXECUTION_LOG} bel 
-                         WHERE bel.batch_name = bc.batch_name 
-                         AND bel.status = 'Success' 
-                         AND bel.end_time IS NOT NULL), 
-                        TIMESTAMP '1970-01-01 00:00:00'
-                    ) as last_execution_time
-                FROM {BATCH_CONFIG_TABLE} bc
-                WHERE UPPER(bc.frequency) = 'DAILY'
-            )
-            SELECT 
-                COUNT(*) as total_daily_batches,
-                COUNT(CASE WHEN active_flag = true THEN 1 END) as active_daily_batches,
-                COUNT(CASE WHEN active_flag = false THEN 1 END) as inactive_daily_batches,
-                COUNT(CASE WHEN active_flag = true AND DATEDIFF(HOUR, last_execution_time, CURRENT_TIMESTAMP()) >= 24 THEN 1 END) as due_for_execution,
-                MAX(updated_at) as last_config_update
-            FROM daily_batches
-        """
-        
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(summary_query)
-                result = cursor.fetchone()
-                
-                if result:
-                    summary = {
-                        'total_daily_batches': result[0] or 0,
-                        'active_daily_batches': result[1] or 0,
-                        'inactive_daily_batches': result[2] or 0,
-                        'due_for_execution': result[3] or 0,
-                        'last_config_update': result[4].isoformat() if result[4] else None,
-                        'frequency_type': 'DAILY',
-                        'threshold_hours': DAILY_THRESHOLD_HOURS,
-                        'execution_mode': 'single_batch'
-                    }
-                    
-                    logging.info(f"   📊 Daily batch summary: {summary}")
-                    return summary
-                
-                return {
-                    'total_daily_batches': 0,
-                    'active_daily_batches': 0,
-                    'inactive_daily_batches': 0,
-                    'due_for_execution': 0,
-                    'last_config_update': None,
-                    'frequency_type': 'DAILY',
-                    'threshold_hours': DAILY_THRESHOLD_HOURS,
-                    'execution_mode': 'single_batch'
-                }
-                
-    except Exception as e:
-        logging.error(f"❌ Error generating daily batch summary: {str(e)}")
-        return {
-            'error': str(e),
-            'frequency_type': 'DAILY',
-            'threshold_hours': DAILY_THRESHOLD_HOURS,
+            'scheduler_type': 'daily_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
 
