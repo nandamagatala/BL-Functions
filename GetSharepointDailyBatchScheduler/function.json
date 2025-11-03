@@ -1,17 +1,14 @@
 {
-  "scriptFile": "__init__.py",
+  "scriptFile": "__init__.py", 
   "bindings": [
     {
-      "authLevel": "function",
-      "type": "httpTrigger",
-      "direction": "in",
-      "name": "req",
-      "methods": ["get", "post"]
-    },
-    {
-      "type": "http",
-      "direction": "out",
-      "name": "$return"
+      "name": "mytimer",
+      "type": "timerTrigger",
+      "direction": "in", 
+      "schedule": "0 */10 * * * *",
+      "useMonitor": true,
+      "runOnStartup": false
     }
-  ]
+  ],
+  "disabled": false
 }
