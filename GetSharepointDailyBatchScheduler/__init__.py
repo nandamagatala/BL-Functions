@@ -28,6 +28,13 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 DAILY_FREQUENCY = "DAILY"
 DAILY_THRESHOLD_HOURS = 24
 
+
+app = func.FunctionApp()
+cron_schedule = os.getenv("SYNEXYS_BATCH_DAILY_CRON_SCHEDULE", "0 0 9 * * *") # Default: every day at 9 AM UTC
+@app.function_name(name="GetSharepointDailyBatchScheduler")
+@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
+
+
 class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
     pass

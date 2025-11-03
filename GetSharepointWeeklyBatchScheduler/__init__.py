@@ -28,6 +28,14 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 WEEKLY_FREQUENCY = "WEEKLY"
 WEEKLY_THRESHOLD_HOURS = 168  # 7 days
 
+
+app = func.FunctionApp()
+cron_schedule = os.getenv("SYNEXYS_BATCH_WEEKLY_CRON_SCHEDULE", "0 0 6 * * *") # Default: every day at 6 AM UTC
+@app.function_name(name="GetSharepointWeeklyBatchScheduler")
+@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
+
+
+
 class WeeklyBatchSchedulerError(Exception):
     """Custom exception for weekly batch scheduler errors"""
     pass

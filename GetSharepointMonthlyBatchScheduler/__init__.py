@@ -28,6 +28,11 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 MONTHLY_FREQUENCY = "MONTHLY"
 MONTHLY_THRESHOLD_HOURS = 720  # 30 days
 
+app = func.FunctionApp()
+cron_schedule = os.getenv("SYNEXYS_BATCH_MONTHLY_CRON_SCHEDULE", "0 0 5 * * *") # Default: every day at 5 AM UTC
+@app.function_name(name="GetSharepointMonthlyBatchScheduler")
+@app.schedule(schedule=cron_schedule, arg_name="timer", run_on_startup=False, use_monitor=True)
+
 class MonthlyBatchSchedulerError(Exception):
     """Custom exception for monthly batch scheduler errors"""
     pass
