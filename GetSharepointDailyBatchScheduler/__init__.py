@@ -32,17 +32,17 @@ class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
     pass
 
-def main(mytimer: func.TimerRequest) -> None:
+def main(timer: func.TimerRequest) -> None:
     """
     ✅ FIXED: Timer-triggered Azure Function for daily batch scheduling
-    Parameter changed from 'req' to 'mytimer' to match function.json
+    Parameter changed from 'req' to 'timer' to match function.json
     """
     request_start_time = time.time()
     
     # Check if timer is past due
     utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
     
-    if mytimer.past_due:
+    if timer.past_due:
         logging.warning('⚠️  The timer trigger is past due!')
     
     try:
@@ -50,7 +50,7 @@ def main(mytimer: func.TimerRequest) -> None:
         logging.info("🌅 DAILY BATCH SCHEDULER - TIMER TRIGGERED")
         logging.info(f"📅 Current timestamp: {utc_timestamp}")
         logging.info(f"🎯 Processing DAILY frequency batches - ONE BATCH ONLY")
-        logging.info(f"⏰ Timer past due: {mytimer.past_due}")
+        logging.info(f"⏰ Timer past due: {timer.past_due}")
         
         # Execute scheduled daily batch logic
         triggered_batch = schedule_and_trigger_next_daily_batch()
