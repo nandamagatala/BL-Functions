@@ -1767,7 +1767,7 @@ def start_batch(batch_config: dict, workflows: list):
                 rows_affected = cursor.rowcount
                 
                 commit_start_time = time.time()
-                conn.commit()
+                #conn.commit()
                 commit_time = time.time() - commit_start_time
                 
                 batch_time = time.time() - batch_start_time
