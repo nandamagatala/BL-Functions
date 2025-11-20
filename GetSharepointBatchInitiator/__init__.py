@@ -12,7 +12,7 @@ from enum import Enum
 import databricks.sql as sql
 import requests
 
-# Constants
+# function Constants 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
 DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
