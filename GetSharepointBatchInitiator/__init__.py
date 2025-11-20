@@ -12,16 +12,16 @@ from enum import Enum
 import databricks.sql as sql
 import requests
 
-# Constants
+# function Constants 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
 DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
 WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
 V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
 BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
-SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME","adb-2702793180102599.19.azuredatabricks.net" )
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN", "dapiaab2025d5b525ac13cbe25448bb2c03b-3")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH","/sql/1.0/warehouses/87c4789c76dbf319")
 
 
 
@@ -1767,7 +1767,7 @@ def start_batch(batch_config: dict, workflows: list):
                 rows_affected = cursor.rowcount
                 
                 commit_start_time = time.time()
-                conn.commit()
+                #conn.commit()
                 commit_time = time.time() - commit_start_time
                 
                 batch_time = time.time() - batch_start_time
