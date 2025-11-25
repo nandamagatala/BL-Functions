@@ -10,7 +10,7 @@ from typing import List, Dict, Optional, Any
 import databricks.sql as sql
 
 # Constants
-ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+ENVIRONMENT = os.getenv("ENVIRONMENT", "qa").lower()
 DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
 WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
