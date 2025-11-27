@@ -937,63 +937,83 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
             WHERE workflow_name = ? AND env = ?
         """
 
-        if task_name:
-            query += " AND task_name = ?"
-            params = (workflow_name, env, task_name)
-        else:
-            params = (workflow_name, env)
 
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                query_start_time = time.time()
-                cursor.execute(query, params)
-                query_time = time.time() - query_start_time
-                rows = cursor.fetchall()
+        # Print query + params before execution
+        params = (workflow_name, env, task_name) if task_name else (workflow_name, env)
+        logging.info("Executing query:")
+        logging.info(query.strip())
+        logging.info("With parameters:", params)
 
-                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-                logging.info(f"   📊 Found {len(rows)} parameter sets")
+        with get_db_connection() as conn, conn.cursor() as cursor:
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
 
-                if not rows:
-                    params_time = time.time() - params_start_time
-                    logging.warning(f"⚠️  No parameters found for workflow {workflow_name} in environment {env}")
-                    return None
+            logging.info("Query result:", rows)
 
-                # Convert the results properly
-                result = {}
-                for row in rows:
-                    task_name_db = row[0]
-                    final_params_raw = row[1]  # This is a list of tuples
+            if not rows:
+                return None
 
-                    logging.info(f"   📋 Processing task {task_name_db}, params type: {type(final_params_raw)}")
+            # task_name → params map
+            return {row[0]: row[1] for row in rows}
 
-                    # Convert list of tuples to dictionary
-                    if isinstance(final_params_raw, list):
-                        params_dict = {}
-                        for item in final_params_raw:
-                            if isinstance(item, tuple) and len(item) == 2:
-                                # It's a (key, value) tuple
-                                key, value = item
-                                params_dict[str(key)] = str(value)
-                            elif isinstance(item, dict):
-                                # It's already a dict, merge it
-                                params_dict.update(item)
-                        result[task_name_db] = params_dict
-                    elif isinstance(final_params_raw, dict):
-                        # Already a dictionary
-                        result[task_name_db] = final_params_raw
-                    else:
-                        # Unknown format, set empty dict
-                        logging.warning(
-                            f"      ⚠️  Unknown parameter format for task {task_name_db}: {type(final_params_raw)}")
-                        result[task_name_db] = {}
 
-                    logging.info(
-                        f"      ✅ Converted params for task {task_name_db}: {len(result[task_name_db])} parameters")
+        # if task_name:
+        #     query += " AND task_name = ?"
+        #     params = (workflow_name, env, task_name)
+        # else:
+        #     params = (workflow_name, env)
 
-                params_time = time.time() - params_start_time
-                logging.info(f"✅ Retrieved parameters for {len(result)} tasks")
-                logging.info(f"⚡ Total retrieval time: {params_time:.3f}s")
-                return result
+        # with get_db_connection() as conn:
+        #     with conn.cursor() as cursor:
+        #         query_start_time = time.time()
+        #         cursor.execute(query, params)
+        #         query_time = time.time() - query_start_time
+        #         rows = cursor.fetchall()
+        #
+        #         logging.info(f"⚡ Database query completed in {query_time:.3f}s")
+        #         logging.info(f"   📊 Found {len(rows)} parameter sets")
+        #
+        #         if not rows:
+        #             params_time = time.time() - params_start_time
+        #             logging.warning(f"⚠️  No parameters found for workflow {workflow_name} in environment {env}")
+        #             return None
+        #
+        #         # Convert the results properly
+        #         result = {}
+        #         for row in rows:
+        #             task_name_db = row[0]
+        #             final_params_raw = row[1]  # This is a list of tuples
+        #
+        #             logging.info(f"   📋 Processing task {task_name_db}, params type: {type(final_params_raw)}")
+        #
+        #             # Convert list of tuples to dictionary
+        #             if isinstance(final_params_raw, list):
+        #                 params_dict = {}
+        #                 for item in final_params_raw:
+        #                     if isinstance(item, tuple) and len(item) == 2:
+        #                         # It's a (key, value) tuple
+        #                         key, value = item
+        #                         params_dict[str(key)] = str(value)
+        #                     elif isinstance(item, dict):
+        #                         # It's already a dict, merge it
+        #                         params_dict.update(item)
+        #                 result[task_name_db] = params_dict
+        #             elif isinstance(final_params_raw, dict):
+        #                 # Already a dictionary
+        #                 result[task_name_db] = final_params_raw
+        #             else:
+        #                 # Unknown format, set empty dict
+        #                 logging.warning(
+        #                     f"      ⚠️  Unknown parameter format for task {task_name_db}: {type(final_params_raw)}")
+        #                 result[task_name_db] = {}
+        #
+        #             logging.info(
+        #                 f"      ✅ Converted params for task {task_name_db}: {len(result[task_name_db])} parameters")
+        #
+        #         params_time = time.time() - params_start_time
+        #         logging.info(f"✅ Retrieved parameters for {len(result)} tasks")
+        #         logging.info(f"⚡ Total retrieval time: {params_time:.3f}s")
+        #         return result
 
     except Exception as e:
         params_time = time.time() - params_start_time
@@ -1095,7 +1115,7 @@ def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, 
         # Prepare parameters for each task
         # for task_name, task_params in params.items():
         #     logging.info(f"   📋 Processing task: {task_name}, params type: {type(task_params)}")
-        # 
+        #
         #     if isinstance(task_params, dict):
         #         # Override workflow_name with the function parameter
         #         task_params['workflow_name'] = workflow_name
