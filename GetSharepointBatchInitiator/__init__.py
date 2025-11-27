@@ -1079,7 +1079,7 @@ def get_source_path_for_table(table_name: str) -> dict:
     return {"source_path": dated_path}
 
 
-def trigger_databricks_job(workflow: dict, environment: str, params: dict, batch_id: str, batch_execution_id: str):
+def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, batch_id: str, batch_execution_id: str):
     """Trigger Databricks job - use existing implementation"""
     try:
         workflow_name = workflow['workflow_name']
@@ -1093,13 +1093,13 @@ def trigger_databricks_job(workflow: dict, environment: str, params: dict, batch
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
 
         # Prepare parameters for each task
-        for task_name, task_params in params.items():
-            logging.info(f"   📋 Processing task: {task_name}, params type: {type(task_params)}")
-
-            if isinstance(task_params, dict):
-                # Override workflow_name with the function parameter
-                task_params['workflow_name'] = workflow_name
-                logging.info(f"      🔄 Overwriting parameter `workflow_name` from task `{task_name}`")
+        # for task_name, task_params in params.items():
+        #     logging.info(f"   📋 Processing task: {task_name}, params type: {type(task_params)}")
+        # 
+        #     if isinstance(task_params, dict):
+        #         # Override workflow_name with the function parameter
+        #         task_params['workflow_name'] = workflow_name
+        #         logging.info(f"      🔄 Overwriting parameter `workflow_name` from task `{task_name}`")
 
         # Databricks API endpoint
         databricks_instance = f'https://{SYNEXYS_DATABRICKS_SERVER_HOSTNAME}'
