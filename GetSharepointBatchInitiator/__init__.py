@@ -11,6 +11,7 @@ from typing import List, Dict, Optional, Tuple, Any
 from enum import Enum
 import databricks.sql as sql
 import requests
+import re
 
 # function Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
