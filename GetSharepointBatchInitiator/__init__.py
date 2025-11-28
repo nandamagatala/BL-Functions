@@ -1179,6 +1179,7 @@ def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, 
 
         payload = {
             "job_id": int(job_id),
+            "batch_execution_id": str(batch_execution_id),
             "notebook_params": notebook_params
         }
 
