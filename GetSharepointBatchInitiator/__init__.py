@@ -855,15 +855,17 @@ def trigger_single_workflow_with_database_tracking(
                 "error_type": "parameter_not_found"
             }
 
-        validated_params = validate_workflow_parameters(workflow_name, params_map)
-        if not validated_params:
-            error_msg = f"Parameter validation failed for workflow {workflow_name}"
-            logging.error(f"❌ {error_msg}")
-            return {
-                "status": "failed",
-                "error": error_msg,
-                "error_type": "parameter_validation_failed"
-            }
+        validated_params = params_map
+
+        # validated_params = validate_workflow_parameters(workflow_name, params_map)
+        # if not validated_params:
+        #     error_msg = f"Parameter validation failed for workflow {workflow_name}"
+        #     logging.error(f"❌ {error_msg}")
+        #     return {
+        #         "status": "failed",
+        #         "error": error_msg,
+        #         "error_type": "parameter_validation_failed"
+        #     }
 
         # Trigger the Databricks job
         logging.info(f"🚀 TRIGGERING DATABRICKS JOB")
