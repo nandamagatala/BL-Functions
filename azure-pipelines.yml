@@ -1,86 +1,84 @@
-# Python Function App to Linux on Azure
-# Build a Python function app and deploy it to Azure as a Linux function app.
-# Add steps that analyze code, save build artifacts, deploy, and more:
-# https://docs.microsoft.com/azure/devops/pipelines/languages/python
-
 trigger:
-- main
+- main  
+
+pool:
+  vmImage: 'ubuntu-latest'
 
 variables:
-  # Azure Resource Manager connection created during pipeline creation
-  azureSubscription: '12556856-8434-4f45-9778-04ff83de5887'
+  azureSubscription: 'Microsoft Azure - Beliv (0ba9be54-ba8e-447e-aa74-e6d82bfea79f)'
+  functionAppName: '$(AzureFunctionName)'
+  resourceGroup: '$(RGName)'
+  pythonVersion: '3.12'
+  packagePath: '$(System.DefaultWorkingDirectory)'
+  STORAGE_ACCOUNT: '$(StorageAccount)'
 
-  # Function app name
-  functionAppName: 'FnSharepointBelivDataDev'
+steps:
+# Descargar el código
+- checkout: self
+  displayName: 'Checkout repository'
 
-  # Agent VM image name
-  vmImageName: 'ubuntu-latest'
+# Configurar versión de Python
+- task: UsePythonVersion@0
+  displayName: 'Set Python version'
+  inputs:
+    versionSpec: '$(pythonVersion)'
+    architecture: 'x64'
 
-  # Working Directory
-  workingDirectory: '$(System.DefaultWorkingDirectory)/'
+# Instalar dependencias
+- script: |
+    python -m pip install --upgrade pip
+    pip install -r requirements.txt
+  displayName: 'Install dependencies'
 
-stages:
-- stage: Build
-  displayName: Build stage
+# Empaquetar la Function App
+- script: |
+    echo "Zipping Function App..."
+    zip -r functionapp.zip .
+  displayName: 'Package Function App'
 
-  jobs:
-  - job: Build
-    displayName: Build
-    pool:
-      vmImage: $(vmImageName)
+# Permitir acceso desde servicios de Azure al Storage (sin abrir 0.0.0.0)
+- task: AzureCLI@2
+  displayName: 'Permitir acceso desde servicios de Azure al Storage Account'
+  inputs:
+    azureSubscription: '$(azureSubscription)'
+    scriptType: bash
+    scriptLocation: inlineScript
+    inlineScript: |
+      echo "Habilitando acceso desde servicios de Azure en $(STORAGE_ACCOUNT)..."
+      az storage account update \
+        --name $(STORAGE_ACCOUNT) \
+        --resource-group $(resourceGroup) \
+        --allow-azure-services-access true
+    useGlobalConfig: true
 
-    steps:
-    - bash: |
-        if [ -f extensions.csproj ]
-        then
-            dotnet build extensions.csproj --runtime ubuntu.16.04-x64 --output ./bin
-        fi
-      workingDirectory: $(workingDirectory)
-      displayName: 'Build extensions'
+# Desplegar con Azure CLI (compatible con Flex)
+- task: AzureCLI@2
+  displayName: 'Deploy Function App ZIP via Azure CLI'
+  inputs:
+    azureSubscription: '$(azureSubscription)'
+    scriptType: bash
+    scriptLocation: inlineScript
+    inlineScript: |
+      echo "Desplegando ZIP a $(functionAppName)..."
+      az functionapp deployment source config-zip \
+        --resource-group $(resourceGroup) \
+        --name $(functionAppName) \
+        --src $(System.DefaultWorkingDirectory)/functionapp.zip
+    useGlobalConfig: true
 
-    - task: UsePythonVersion@0
-      displayName: 'Use Python 3.9'
-      inputs:
-        versionSpec: 3.6 # Functions V2 supports Python 3.6 as of today
 
-    - bash: |
-        pip install --target="./.python_packages/lib/site-packages" -r ./requirements.txt
-      workingDirectory: $(workingDirectory)
-      displayName: 'Install application dependencies'
-
-    - task: ArchiveFiles@2
-      displayName: 'Archive files'
-      inputs:
-        rootFolderOrFile: '$(workingDirectory)'
-        includeRootFolder: false
-        archiveType: zip
-        archiveFile: $(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip
-        replaceExistingArchive: true
-
-    - publish: $(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip
-      artifact: drop
-
-- stage: Deploy
-  displayName: Deploy stage
-  dependsOn: Build
-  condition: succeeded()
-
-  jobs:
-  - deployment: Deploy
-    displayName: Deploy
-    environment: 'development'
-    pool:
-      vmImage: $(vmImageName)
-
-    strategy:
-      runOnce:
-        deploy:
-
-          steps:
-          - task: AzureFunctionApp@1
-            displayName: 'Azure functions app deploy'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              appType: functionAppLinux
-              appName: $(functionAppName)
-              package: '$(Pipeline.Workspace)/drop/$(Build.BuildId).zip'
+# Revocar acceso a servicios de Azure
+- task: AzureCLI@2
+  displayName: 'Revocar acceso a servicios de Azure en el Storage Account'
+  condition: always()
+  inputs:
+    azureSubscription: '$(azureSubscription)'
+    scriptType: bash
+    scriptLocation: inlineScript
+    inlineScript: |
+      echo "Revocando acceso desde servicios de Azure en $(STORAGE_ACCOUNT)..."
+      az storage account update \
+        --name $(STORAGE_ACCOUNT) \
+        --resource-group $(resourceGroup) \
+        --allow-azure-services-access false
+    useGlobalConfig: true
