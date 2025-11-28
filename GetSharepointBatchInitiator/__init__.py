@@ -920,13 +920,12 @@ def trigger_single_workflow_with_database_tracking(
             "error_type": "unexpected_error"
         }
 
-
 def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
     """Get parameters from database view"""
     params_start_time = time.time()
 
     try:
-        logging.info(f"📊 RETRIEVING PARAMETERS FROM DATABASE")
+        logging.info("📊 RETRIEVING PARAMETERS FROM DATABASE")
         logging.info(f"   📝 Workflow: {workflow_name}")
         logging.info(f"   🌐 Environment: {env}")
         logging.info(f"   📋 Task: {task_name if task_name else 'All tasks'}")
@@ -937,23 +936,21 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
             WHERE workflow_name = ? AND env = ?
         """
 
-
-        # Print query + params before execution
         params = (workflow_name, env, task_name) if task_name else (workflow_name, env)
+
         logging.info("Executing query:")
         logging.info(query.strip())
-        logging.info("With parameters:", params)
+        logging.info(f"With parameters: {params}")
 
         with get_db_connection() as conn, conn.cursor() as cursor:
             cursor.execute(query, params)
             rows = cursor.fetchall()
 
-            logging.info("Query result:", rows)
+            logging.info(f"Query result: {rows}")
 
             if not rows:
                 return None
 
-            # task_name → params map
             return {row[0]: row[1] for row in rows}
 
 
@@ -1058,45 +1055,47 @@ def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
 
 
 
-
-# -------------------- Function Using Passed Cursor --------------------
 def get_source_path_for_table(table_name: str) -> dict:
     """
-    Fetches target_path for the given table name from Databricks SQL,
-    appends the current date in /YYYY/MM/DD/ format, and returns a JSON key-value pair.
-
-    Example return:
-        {"source_path": "/path/from/db/2025/10/13/"}
+    Fetches target_folder_path_adls for the given table name from Databricks SQL,
+    appends the current date in /YYYY/MM/DD/ format, and returns it as:
+        {"source_path": "..."}
     """
-    print(f"[DEBUG] Entered get_source_path_for_table with table_name={table_name}")
+    logging.info(f"[SOURCE_PATH] Fetching source path for table: {table_name}")
 
     query = f"""
         SELECT target_folder_path_adls
-        FROM  {FILE_INGEST_CONFIG_TABLE}
+        FROM {FILE_INGEST_CONFIG_TABLE}
         WHERE destination_table = ?
     """
-    print(f"[DEBUG] Prepared query: {query.strip()}")
 
-    with get_db_connection() as conn, conn.cursor() as cursor:
-        print("[DEBUG] Connection and cursor established")
-        cursor.execute(query, (table_name,))
-        print(f"[DEBUG] Executed query with parameter: {table_name}")
-        result = cursor.fetchone()
-        print(f"[DEBUG] Query result: {result}")
+    logging.debug(f"[SOURCE_PATH] SQL Query:\n{query.strip()}")
+    logging.debug(f"[SOURCE_PATH] Query Parameters: {(table_name,)}")
+
+    try:
+        with get_db_connection() as conn, conn.cursor() as cursor:
+            cursor.execute(query, (table_name,))
+            result = cursor.fetchone()
+    except Exception as e:
+        logging.error(f"❌ Database error while fetching source path for table '{table_name}': {e}")
+        raise
 
     if not result:
-        print(f"[DEBUG] No target path found for table_name={table_name}, returning empty dict")
+        logging.warning(f"[SOURCE_PATH] No config found for table '{table_name}'. Returning empty dict.")
         return {}
 
-    target_path = result[0].rstrip("/")  # remove trailing slash if any
-    print(f"[DEBUG] Fetched target_path: {target_path}")
+    # Clean trailing slash if present
+    target_path = result[0].rstrip("/")
+    logging.debug(f"[SOURCE_PATH] Retrieved target_path: {target_path}")
 
-    # Append date in /YYYY/MM/DD format
+    # Build dated path: /YYYY/MM/DD/
     today = datetime.today()
-    dated_path = f"{target_path}/{today.year}/{today.month:02d}/{today.day:02d}/"
-    print(f"[DEBUG] Appended date, final source_path: {dated_path}")
+    dated_path = f"{target_path}/{today:%Y/%m/%d}/"
+
+    logging.info(f"[SOURCE_PATH] Final resolved source_path: {dated_path}")
 
     return {"source_path": dated_path}
+
 
 
 def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, batch_id: str, batch_execution_id: str):
