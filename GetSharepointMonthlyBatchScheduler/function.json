@@ -1,0 +1,14 @@
+{
+  "scriptFile": "__init__.py", 
+  "bindings": [
+    {
+      "name": "timer",
+      "type": "timerTrigger",
+      "direction": "in", 
+      "schedule": "0 0 2 * * *",
+      "useMonitor": false,
+      "runOnStartup": false
+    }
+  ],
+  "disabled": false
+}
