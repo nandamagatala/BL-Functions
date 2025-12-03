@@ -405,7 +405,7 @@ def get_workflow_execution_id(batch_execution_id, workflow_name) -> str:
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   📝 Workflow Name: {workflow_name}")
 
-        query = """
+        query = f"""
             SELECT 
                 workflow_execution_id
             FROM {WORKFLOW_EXECUTION_LOG}
