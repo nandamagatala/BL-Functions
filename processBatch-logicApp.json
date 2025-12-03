@@ -2,7 +2,6 @@
     "definition": {
         "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
         "contentVersion": "1.0.0.0",
-        "parameters": {},
         "triggers": {
             "manual": {
                 "type": "Request",
@@ -24,10 +23,58 @@
             }
         },
         "actions": {
+            "Initialize_LayersArray": {
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "BatchFailed",
+                            "type": "boolean",
+                            "value": false
+                        },
+                        {
+                            "name": "FailedLayer",
+                            "type": "string",
+                            "value": ""
+                        },
+                        {
+                            "name": "ErrorMessage",
+                            "type": "string",
+                            "value": ""
+                        },
+                        {
+                            "name": "BatchExecutionId",
+                            "type": "string",
+                            "value": ""
+                        },
+                        {
+                            "name": "TriggeredWorkflows",
+                            "type": "array",
+                            "value": []
+                        },
+                        {
+                            "name": "CurrentLayerIndex",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "TotalLayers",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "LayersArray",
+                            "type": "array",
+                            "value": []
+                        }
+                    ]
+                },
+                "runAfter": {}
+            },
             "Initialize_Batch": {
                 "type": "Http",
                 "inputs": {
-                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
+                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchInitiator?code=nReEX0wPELXNHxeE0UCFpWD8UrOcCD3p2jRYHepPvXpBAzFuK8-JeA==",
                     "method": "POST",
                     "headers": {
                         "Content-Type": "application/json"
@@ -187,7 +234,7 @@
                                             "Trigger_Single_Workflow": {
                                                 "type": "Http",
                                                 "inputs": {
-                                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchInitiator?code=2GI7dNlU6JRrVvBdI5PPZOWpBPRHBoSk-a0wGI9bue0TAzFuEO2Rgw==",
+                                                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchInitiator?code=nReEX0wPELXNHxeE0UCFpWD8UrOcCD3p2jRYHepPvXpBAzFuK8-JeA==",
                                                     "method": "POST",
                                                     "headers": {
                                                         "Content-Type": "application/json"
@@ -362,7 +409,7 @@
                                             "Monitor_Layer_Workflows": {
                                                 "type": "Http",
                                                 "inputs": {
-                                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointWorkflowMonitor?code=fqH8DTJOcvJEMQZw-HGB4ZF-tttYKWl9wE4C9B_WIhdtAzFuZrUvTA==",
+                                                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointWorkflowMonitor?code=Ofu_la8TiVD5zJ9SyoBN1WOcRzixH9u9e8WtmoDthMfqAzFuCnspQw==",
                                                     "method": "POST",
                                                     "headers": {
                                                         "Content-Type": "application/json"
@@ -453,7 +500,7 @@
                                     "Update_Layer_Results": {
                                         "type": "Http",
                                         "inputs": {
-                                            "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                            "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=jxNwwIixbbeN5tbg_pR-CsEMJ7jRe34FsM41OIfGHJBjAzFuG87osQ==",
                                             "method": "POST",
                                             "headers": {
                                                 "Content-Type": "application/json"
@@ -546,7 +593,7 @@
                                             "Finalize_Failed_Batch_Immediately": {
                                                 "type": "Http",
                                                 "inputs": {
-                                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=jxNwwIixbbeN5tbg_pR-CsEMJ7jRe34FsM41OIfGHJBjAzFuG87osQ==",
                                                     "method": "POST",
                                                     "headers": {
                                                         "Content-Type": "application/json"
@@ -706,7 +753,7 @@
                             "Finalize_Successful_Batch": {
                                 "type": "Http",
                                 "inputs": {
-                                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=jxNwwIixbbeN5tbg_pR-CsEMJ7jRe34FsM41OIfGHJBjAzFuG87osQ==",
                                     "method": "POST",
                                     "headers": {
                                         "Content-Type": "application/json"
@@ -806,7 +853,7 @@
             "Handle_Global_Workflow_Failure": {
                 "type": "Http",
                 "inputs": {
-                    "uri": "https://fnsharepointbelivdatadev.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=bTpstQgDGTG2fn6CsUtUsZmNf5neimoIRTgw3T7R1aV9AzFuvMBphw==",
+                    "uri": "https://fnsharepointbelivdatadev-g4aaagfcetemfzes.eastus2-01.azurewebsites.net/api/GetSharepointBatchStatusUpdater?code=jxNwwIixbbeN5tbg_pR-CsEMJ7jRe34FsM41OIfGHJBjAzFuG87osQ==",
                     "method": "POST",
                     "headers": {
                         "Content-Type": "application/json"
@@ -838,57 +885,20 @@
                         "transferMode": "Chunked"
                     }
                 }
-            },
-            "Initialize_LayersArray": {
-                "type": "InitializeVariable",
-                "inputs": {
-                    "variables": [
-                        {
-                            "name": "BatchFailed",
-                            "type": "boolean",
-                            "value": false
-                        },
-                        {
-                            "name": "FailedLayer",
-                            "type": "string",
-                            "value": ""
-                        },
-                        {
-                            "name": "ErrorMessage",
-                            "type": "string",
-                            "value": ""
-                        },
-                        {
-                            "name": "BatchExecutionId",
-                            "type": "string",
-                            "value": ""
-                        },
-                        {
-                            "name": "TriggeredWorkflows",
-                            "type": "array",
-                            "value": []
-                        },
-                        {
-                            "name": "CurrentLayerIndex",
-                            "type": "integer",
-                            "value": 0
-                        },
-                        {
-                            "name": "TotalLayers",
-                            "type": "integer",
-                            "value": 0
-                        },
-                        {
-                            "name": "LayersArray",
-                            "type": "array",
-                            "value": []
-                        }
-                    ]
-                },
-                "runAfter": {}
             }
         },
-        "outputs": {}
+        "outputs": {},
+        "parameters": {
+            "$connections": {
+                "type": "Object",
+                "defaultValue": {}
+            }
+        }
     },
-    "kind": "Stateful"
+    "parameters": {
+        "$connections": {
+            "type": "Object",
+            "value": {}
+        }
+    }
 }
