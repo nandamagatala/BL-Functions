@@ -238,7 +238,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                 continue
 
             # If workflow_execution_id is missing, try to retrieve it from the database
-            if not workflow_execution_id:
+            if not workflow_execution_id or workflow_execution_id.upper() == "PENDING":
                 logging.warning(f"⚠️  Missing workflow_execution_id for workflow {workflow_name}, attempting to retrieve from DB")
                 workflow_execution_id = get_workflow_execution_id(batch_execution_id, workflow_name)
                 logging.info(f"   🆔 Retrieved Execution ID (UUID): {workflow_execution_id}")
