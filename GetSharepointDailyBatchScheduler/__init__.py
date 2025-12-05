@@ -142,66 +142,68 @@ def schedule_and_trigger_next_daily_batch() -> Optional[Dict]:
 
 
 def get_next_due_daily_batch() -> Optional[Dict]:
-    """
-    Get the next daily batch that is due for execution
-    Priority: Earliest last execution time, then alphabetical by batch name
-    """
     try:
         logging.info("🔍 FINDING NEXT DUE DAILY BATCH")
 
-        # Get all active daily batch configurations with their last execution times
-        query = f"""
-                WITH daily_batches AS (
-                SELECT 
-                    bc.batch_id,
-                    bc.batch_name,
-                    bc.frequency,
-                    bc.description,
-                    bc.max_parallel_jobs,
-                    bc.max_retry_count,
-                    bc.retry_interval_minutes,
-                    bc.job_order,
-                    bc.active_flag,
-                    bc.created_at,
-                    bc.updated_at
-                FROM  {BATCH_CONFIG_TABLE} bc
-                WHERE 
-                bc.active_flag = true 
-                AND 
-                UPPER(bc.frequency) = 'DAILY'
-            ),
-            running_executions AS (
-                SELECT 
-                    bel.batch_name
-                    ,MAX(bel.end_time) AS last_execution_time
-                FROM {BATCH_EXECUTION_LOG} bel
-                WHERE bel.status = 'Running'
-                GROUP BY bel.batch_name
-            )
-            SELECT 
-                db.*,
-                COALESCE(re.last_execution_time, TIMESTAMP '1970-01-01 00:00:00') AS last_execution_time,
-                CASE 
-                    WHEN re.last_execution_time IS NULL THEN 999999
-                    ELSE DATEDIFF(HOUR, re.last_execution_time, CURRENT_TIMESTAMP())
-                END AS hours_since_last_execution
-            FROM daily_batches db
-            INNER JOIN running_executions re 
-                ON db.batch_name = re.batch_name   -- ensures only running batches appear
-            LIMIT 1
-        """
-
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                query_start = time.time()
-                cursor.execute(query)
+
+                # 1️⃣ CHECK IF ANY DAILY BATCH IS CURRENTLY RUNNING
+                running_query = f"""
+                    SELECT 1
+                    FROM {BATCH_EXECUTION_LOG} bel
+                    JOIN {BATCH_CONFIG_TABLE} bc
+                        ON bel.batch_name = bc.batch_name
+                    WHERE bel.status = 'Running'
+                    AND bc.active_flag = true
+                    AND UPPER(bc.frequency) = 'DAILY'
+                    LIMIT 1
+                """
+
+                cursor.execute(running_query)
+                running = cursor.fetchone()
+
+                if running:
+                    logging.info("🚫 Daily batch already running — skipping execution.")
+                    return None
+
+                # 2️⃣ NO BATCH IS RUNNING → FETCH NEXT DUE DAILY BATCH
+                next_batch_query = f"""
+                    SELECT 
+                        bc.batch_id,
+                        bc.batch_name,
+                        bc.frequency,
+                        bc.description,
+                        bc.max_parallel_jobs,
+                        bc.max_retry_count,
+                        bc.retry_interval_minutes,
+                        bc.job_order,
+                        bc.active_flag,
+                        bc.created_at,
+                        bc.updated_at,
+                        COALESCE(MAX(bel.end_time), TIMESTAMP '1970-01-01 00:00:00') AS last_execution_time,
+                        CASE
+                            WHEN MAX(bel.end_time) IS NULL THEN 999999
+                            ELSE DATEDIFF(HOUR, MAX(bel.end_time), CURRENT_TIMESTAMP())
+                        END AS hours_since_last_execution
+                    FROM {BATCH_CONFIG_TABLE} bc
+                    LEFT JOIN {BATCH_EXECUTION_LOG} bel
+                        ON bc.batch_name = bel.batch_name
+                    WHERE bc.active_flag = true
+                    AND UPPER(bc.frequency) = 'DAILY'
+                    GROUP BY 
+                        bc.batch_id, bc.batch_name, bc.frequency, bc.description,
+                        bc.max_parallel_jobs, bc.max_retry_count, bc.retry_interval_minutes,
+                        bc.job_order, bc.active_flag, bc.created_at, bc.updated_at
+                    ORDER BY hours_since_last_execution DESC, bc.batch_name ASC
+                    LIMIT 1
+                """
+
+                cursor.execute(next_batch_query)
                 row = cursor.fetchone()
-                query_time = time.time() - query_start
 
-                logging.info(f"⚡ Query executed in {query_time:.3f}s")
-
-                if row:
-                    logging.info("📭 Daily batch is already running")
+                if not row:
+                    logging.warning("⚠️ No daily batch configuration found.")
                     return None
 
                 batch_config = {
@@ -229,6 +231,7 @@ def get_next_due_daily_batch() -> Optional[Dict]:
     except Exception as e:
         logging.error(f"❌ Error getting next due daily batch: {str(e)}")
         raise DailyBatchSchedulerError(f"Failed to get next due daily batch: {str(e)}")
+
 
 
 def is_daily_batch_currently_running(batch_id: str) -> bool:
