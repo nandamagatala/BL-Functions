@@ -357,7 +357,7 @@ def trigger_logic_app_for_monthly_batch(batch_config: Dict) -> Dict:
         }
 
         # Logic App trigger URL
-        logic_app_url = f"{LOGIC_APP_URL}?api-version=2022-05-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig={LOGIC_APP_SIG}"
+        logic_app_url = f"{LOGIC_APP_URL}?api-version=2016-10-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig={LOGIC_APP_SIG}"
         headers = {
             "Content-Type": "application/json"
         }
