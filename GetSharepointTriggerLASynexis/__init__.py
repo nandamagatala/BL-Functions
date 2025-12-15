@@ -71,7 +71,7 @@ def trigger_daily_file_ingestion() -> None:
         "source": "azure_function_http"
     }
 
-    logic_app_trigger_url = (
+    logic_app_trigger_url1 = (
         f"{LOGIC_APP_URL}"
         f"?api-version=2016-10-01"
         f"&sp=%2Ftriggers%2Fmanual%2Frun"
