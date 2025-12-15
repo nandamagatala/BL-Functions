@@ -4,47 +4,101 @@ import json
 import azure.functions as func
 import datetime
 
+import azure.functions as func
+import os
+import logging
+import json
+import requests
+from datetime import datetime, timezone
 
-# ------------------------- CONFIG -------------------------
-LOGIC_APP_URL = "https://prod-50.eastus2.logic.azure.com:443/workflows/aaae2130ab6c427a8f5522e05fc38c21/triggers/When_a_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_a_HTTP_request_is_received%2Frun&sv=1.0&sig=FRqtJOy7CAjisAntaJr8K3tySFun9Kd7BmYOcondN-k"
+# --------------------------------------------------------------------
+# ENVIRONMENT VARIABLES
+# --------------------------------------------------------------------
+LOGIC_APP_URL = os.environ.get("LOGIC_APP_URL")
+LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 
-# ------------------------- Main Function -------------------------
+# --------------------------------------------------------------------
+# AZURE FUNCTION ENTRY POINT (HTTP TRIGGER)
+# --------------------------------------------------------------------
 def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info(f"{datetime.datetime.now().isoformat()} - Azure Function triggered")
+    """
+    HTTP-triggered Azure Function
+    Purpose: Trigger Daily File Ingestion Logic App
+    No validation, no audit, no logging tables
+    """
+
+    logging.info("🚀 Daily File Ingestion HTTP trigger invoked")
 
     try:
-        # Optional payload to Logic App
-        payload = {}
+        trigger_daily_file_ingestion()
 
-        logging.info("Sending POST request to Logic App...")
-        response = requests.post(LOGIC_APP_URL, json=payload)
-
-        if response.status_code == 200:
-            logging.info("Logic App triggered successfully.")
-            return func.HttpResponse(
-                json.dumps({"status": "success"}, default=str),
-                status_code=200,
-                mimetype="application/json"
-            )
-        else:
-            logging.error(f"Logic App trigger failed. Status: {response.status_code}, Response: {response.text}")
-            return func.HttpResponse(
-                json.dumps({"status": "failure", "error": response.text}, default=str),
-                status_code=response.status_code,
-                mimetype="application/json"
-            )
-
-    except requests.exceptions.RequestException as req_err:
-        logging.error(f"Network error while triggering Logic App: {req_err}")
         return func.HttpResponse(
-            json.dumps({"status": "error", "message": str(req_err)}, default=str),
+            body=json.dumps({
+                "status": "success",
+                "message": "Daily file ingestion workflow triggered successfully",
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }),
+            status_code=202,
+            mimetype="application/json"
+        )
+
+    except Exception as e:
+        logging.error(f"❌ Failed to trigger daily file ingestion: {str(e)}")
+
+        return func.HttpResponse(
+            body=json.dumps({
+                "status": "failure",
+                "error": str(e),
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }),
             status_code=500,
             mimetype="application/json"
         )
-    except Exception as ex:
-        logging.error(f"Unexpected error: {ex}")
-        return func.HttpResponse(
-            json.dumps({"status": "error", "message": str(ex)}, default=str),
-            status_code=500,
-            mimetype="application/json"
+
+
+# --------------------------------------------------------------------
+# LOGIC APP TRIGGER
+# --------------------------------------------------------------------
+def trigger_daily_file_ingestion() -> None:
+    """
+    Triggers Logic App which orchestrates Databricks daily ingestion workflow
+    """
+
+    payload = {
+        "workflow_name": "daily_file_ingestion",
+        "trigger_type": "http",
+        "execution_date": datetime.now(timezone.utc).isoformat(),
+        "source": "azure_function_http"
+    }
+
+    logic_app_trigger_url1 = (
+        f"{LOGIC_APP_URL}"
+        f"?api-version=2016-10-01"
+        f"&sp=%2Ftriggers%2Fmanual%2Frun"
+        f"&sv=1.0"
+        f"&sig={LOGIC_APP_SIG}"
+    )
+    
+
+    # ------------------------- CONFIG -------------------------
+    logic_app_trigger_url = "https://prod-24.eastus2.logic.azure.com:443/workflows/1089af524fdf43cf9d5651ad04b3aa3d/triggers/When_an_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RvBQZd428NDWKLdNuACwvwzCNDlbYdBE35sHyyrOZZw"
+
+
+
+    headers = {
+        "Content-Type": "application/json"
+    }
+
+    response = requests.post(
+        logic_app_trigger_url,
+        headers=headers,
+        json=payload,
+        timeout=30
+    )
+
+    if response.status_code not in (200, 202):
+        raise Exception(
+            f"Logic App trigger failed. "
+            f"Status: {response.status_code}, "
+            f"Response: {response.text}"
         )
