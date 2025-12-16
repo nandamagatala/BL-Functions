@@ -81,7 +81,7 @@ def trigger_daily_file_ingestion() -> None:
     
 
     # ------------------------- CONFIG -------------------------
-    logic_app_trigger_url = "https://prod-24.eastus2.logic.azure.com:443/workflows/1089af524fdf43cf9d5651ad04b3aa3d/triggers/When_an_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_an_HTTP_request_is_received%2Frun&sv=1.0&sig=RvBQZd428NDWKLdNuACwvwzCNDlbYdBE35sHyyrOZZw"
+    logic_app_trigger_url = "https://prod-50.eastus2.logic.azure.com:443/workflows/aaae2130ab6c427a8f5522e05fc38c21/triggers/When_a_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_a_HTTP_request_is_received%2Frun&sv=1.0&sig=FRqtJOy7CAjisAntaJr8K3tySFun9Kd7BmYOcondN-k"
 
 
 
