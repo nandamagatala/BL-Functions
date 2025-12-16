@@ -7,6 +7,8 @@ import databricks.sql as sql
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
+from datetime import datetime, timezone, timedelta
+from typing import List, Dict, Optional, Any
 
 
 # function Constants
