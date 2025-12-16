@@ -43,6 +43,29 @@ def get_db_connection():
     return connection
 
 
+def safe_dict_from_row(row, field_names: List[str]) -> Dict:
+    """Safely convert database row to dictionary, handling Databricks complex objects"""
+
+    def convert_complex_types(obj):
+        """Convert Databricks complex types to Python native types"""
+        if hasattr(obj, 'asDict'):  # Databricks Row object
+            return convert_complex_types(obj.asDict())
+        elif hasattr(obj, 'tolist'):  # NumPy array
+            return obj.tolist()
+        elif isinstance(obj, dict):
+            return {k: convert_complex_types(v) for k, v in obj.items()}
+        elif hasattr(obj, '__iter__') and not isinstance(obj, (str, bytes)):
+            return [convert_complex_types(item) for item in obj]
+        else:
+            return obj
+
+    result = {}
+    for i, field_name in enumerate(field_names):
+        value = row[i]
+        result[field_name] = convert_complex_types(value)
+
+    return result
+
 
 # ------------------------- Logic Implementation -------------------------
 # def insert_batch_record(cursor, ingest_batch_table):
