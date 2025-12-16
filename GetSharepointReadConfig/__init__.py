@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import datetime
+import time
 import azure.functions as func
 import databricks.sql as sql
 from office365.runtime.auth.authentication_context import AuthenticationContext
@@ -9,7 +10,8 @@ from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
-
+import traceback
+import requests
 
 # function Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
