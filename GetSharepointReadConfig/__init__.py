@@ -12,6 +12,9 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 import traceback
 import requests
+import uuid
+import random  # ✅ ADDED: Missing import
+from enum import Enum
 
 # function Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
