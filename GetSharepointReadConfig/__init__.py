@@ -249,8 +249,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             )
 
         # Insert batch record
-        batch_id = insert_batch_record(cursor, ingest_batch_table)
-        batch_id = insert_batch_record(cursor, ingest_batch_table)
+        # batch_id = insert_batch_record(cursor, ingest_batch_table)
+        batch_id = start_batch()
         conn.commit()
 
         # Format configs with batch_id
