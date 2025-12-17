@@ -1,50 +1,128 @@
-import requests
-import logging
 import json
+import logging
 import azure.functions as func
-import datetime
+import databricks.sql as sql
+import os
+import time
+from datetime import datetime
 
+# --------------------------- SQL ---------------------------
 
-# ------------------------- CONFIG -------------------------
-LOGIC_APP_URL = "https://prod-50.eastus2.logic.azure.com:443/workflows/aaae2130ab6c427a8f5522e05fc38c21/triggers/When_a_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_a_HTTP_request_is_received%2Frun&sv=1.0&sig=FRqtJOy7CAjisAntaJr8K3tySFun9Kd7BmYOcondN-k"
+RETRY_AWARE_BATCH_UPDATE_SQL = """
+MERGE INTO beliv_prd.synexis.File_Ingestion_Batch b
+USING (
+    SELECT
+        batch_id,
+        COUNT(CASE WHEN status = 'success' THEN 1 END) AS success_cnt,
+        COUNT(CASE WHEN status = 'failed' THEN 1 END)  AS failed_cnt,
+        COUNT(CASE WHEN status = 'skipped' THEN 1 END) AS skipped_cnt
+    FROM (
+        SELECT e.*
+        FROM beliv_prd.synexis.File_Ingestion_Execution e
+        JOIN (
+            SELECT
+                batch_id,
+                config_id,
+                MAX(last_updated_at) AS max_updated
+            FROM beliv_prd.synexis.File_Ingestion_Execution
+            WHERE batch_id = ?
+            GROUP BY batch_id, config_id
+        ) latest
+        ON  e.batch_id = latest.batch_id
+        AND e.config_id = latest.config_id
+        AND e.last_updated_at = latest.max_updated
+    ) final
+    GROUP BY batch_id
+) s
+ON b.batch_id = s.batch_id
+WHEN MATCHED THEN UPDATE SET
+    b.successful_files = s.success_cnt,
+    b.failed_files     = s.failed_cnt,
+    b.skip_files       = s.skipped_cnt,
+    b.status = CASE
+        WHEN s.failed_cnt > 0 THEN 'failed'
+        WHEN s.success_cnt = b.total_files THEN 'success'
+        ELSE 'Running'
+    END,
+    b.last_updated_at = CURRENT_TIMESTAMP
+"""
 
-# ------------------------- Main Function -------------------------
+# --------------------------- DB Connection ---------------------------
+
+def get_db_connection():
+    return sql.connect(
+        server_hostname=os.environ["SYNEXYS_DATABRICKS_SERVER_HOSTNAME"],
+        http_path=os.environ["SYNEXYS_DATABRICKS_HTTP_PATH"],
+        access_token=os.environ["SYNEXYS_DATABRICKS_ACCESS_TOKEN"]
+    )
+
+# --------------------------- Retry Helper ---------------------------
+
+def execute_with_retry(cursor, sql_text, params, retries=3, wait=2):
+    for attempt in range(retries):
+        try:
+            cursor.execute(sql_text, params)
+            return
+        except Exception as e:
+            if attempt < retries - 1 and (
+                "DELTA_METADATA_CHANGED" in str(e)
+                or "ConcurrentAppendException" in str(e)
+            ):
+                logging.warning(f"Retrying SQL due to concurrency issue ({attempt+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
+
+# --------------------------- HTTP Trigger ---------------------------
+
 def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info(f"{datetime.datetime.now().isoformat()} - Azure Function triggered")
+    logging.info("🔁 Retry-aware batch status updater triggered")
 
     try:
-        # Optional payload to Logic App
-        payload = {}
+        # Accept batch_id from JSON body or query param
+        body = req.get_json(silent=True) or {}
+        batch_id = body.get("batch_id") or req.params.get("batch_id")
 
-        logging.info("Sending POST request to Logic App...")
-        response = requests.post(LOGIC_APP_URL, json=payload)
-
-        if response.status_code == 200:
-            logging.info("Logic App triggered successfully.")
+        if not batch_id:
             return func.HttpResponse(
-                json.dumps({"status": "success"}, default=str),
-                status_code=200,
-                mimetype="application/json"
-            )
-        else:
-            logging.error(f"Logic App trigger failed. Status: {response.status_code}, Response: {response.text}")
-            return func.HttpResponse(
-                json.dumps({"status": "failure", "error": response.text}, default=str),
-                status_code=response.status_code,
+                json.dumps({"error": "batch_id is required"}),
+                status_code=400,
                 mimetype="application/json"
             )
 
-    except requests.exceptions.RequestException as req_err:
-        logging.error(f"Network error while triggering Logic App: {req_err}")
+        logging.info(f"Processing batch_id: {batch_id}")
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        execute_with_retry(
+            cursor,
+            RETRY_AWARE_BATCH_UPDATE_SQL,
+            (batch_id,)
+        )
+
+        conn.commit()
+        cursor.close()
+        conn.close()
+
         return func.HttpResponse(
-            json.dumps({"status": "error", "message": str(req_err)}, default=str),
-            status_code=500,
+            json.dumps({
+                "status": "success",
+                "batch_id": batch_id,
+                "updated_at": datetime.utcnow().isoformat()
+            }),
+            status_code=200,
             mimetype="application/json"
         )
-    except Exception as ex:
-        logging.error(f"Unexpected error: {ex}")
+
+    except Exception as e:
+        logging.exception("Batch update failed")
+
         return func.HttpResponse(
-            json.dumps({"status": "error", "message": str(ex)}, default=str),
+            json.dumps({
+                "status": "failed",
+                "error": str(e)
+            }),
             status_code=500,
             mimetype="application/json"
         )
