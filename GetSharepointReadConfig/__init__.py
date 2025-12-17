@@ -22,7 +22,7 @@ DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
 BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 FILE_INGEST_CONFIG_TABLE = f"{DB_SCHEMA}.file_ingestion_config"
-
+INGEST_BATCH_TABLE = f"{DB_SCHEMA}.file_ingestion_batch"
 
 # ------------------------- DB and SharePoint Setup -------------------------
 def get_db_connection():
@@ -181,7 +181,7 @@ def start_batch():
                 insert_start_time = time.time()
 
                 insert_sql = f"""
-                    INSERT INTO {ingest_batch_table} (
+                    INSERT INTO {INGEST_BATCH_TABLE} (
                         batch_id, batch_name, triggered_by, start_time, end_time, status,
                         total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_files
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
