@@ -51,7 +51,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         update_batch_sql = f"""
             UPDATE {ingest_batch_table}
             SET 
-                total_files = CASE WHEN total_files = -1 THEN 1 ELSE total_files + 1 END,
                 skip_files = CASE WHEN skip_files = -1 THEN 1 ELSE skip_files + 1 END,
                 last_updated_at = ?
             WHERE batch_id = ?
