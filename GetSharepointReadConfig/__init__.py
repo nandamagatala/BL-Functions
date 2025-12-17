@@ -147,8 +147,6 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
         return None
 
 
-
-
 def start_batch():
     """Start batch execution and create initial log entry"""
     batch_start_time = time.time()
@@ -174,19 +172,24 @@ def start_batch():
                     SELECT COUNT(1)
                     FROM {FILE_INGEST_CONFIG_TABLE}
                 """)
-                total_workflows = cursor.fetchone()[0]
+                total_files = cursor.fetchone()[0]
 
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
+
                 # Insert batch record only
                 insert_start_time = time.time()
-                cursor.execute(f"""
-                    INSERT INTO {BATCH_EXECUTION_LOG}
-                    (batch_execution_id, batch_name, start_time, status,
-                     total_workflows, successful_workflows, failed_workflows,
-                     skipped_workflows, last_updated_at)
-                    VALUES (?, ?, ?, 'Running', ?, -1, -1, -1, ?)
-                """, (batch_execution_id, batch_name, datetime.now(), total_workflows, datetime.now()))
+
+                insert_sql = f"""
+                    INSERT INTO {ingest_batch_table} (
+                        batch_id, batch_name, triggered_by, start_time, end_time, status,
+                        total_files, successful_files, failed_files, inserted_at, last_updated_at, skip_files
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+                cursor.execute(insert_sql, (
+                    batch_id, batch_name, "Azure Function", now, None, "Running",
+                    total_files, -1, -1, now, now, -1
+                ))
 
                 insert_time = time.time() - insert_start_time
                 rows_affected = cursor.rowcount
