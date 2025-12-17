@@ -192,7 +192,7 @@ def mark_success(cursor, conn, config, execution_id,batch_id):
     """, (now, now, execution_id))
 
     # 2. Refresh batch snapshot (retry-aware)
-    execute_with_retry(cursor, RETRY_AWARE_BATCH_UPDATE_SQL, (batch_id,))
+    # execute_with_retry(cursor, RETRY_AWARE_BATCH_UPDATE_SQL, (batch_id,))
 
     conn.commit()
 
@@ -213,7 +213,7 @@ def mark_failure(cursor, conn, config, execution_id, error,batch_id):
     """, (now, error, now, execution_id))
 
     # 2. Refresh batch snapshot (retry-aware)
-    execute_with_retry(cursor, RETRY_AWARE_BATCH_UPDATE_SQL, (batch_id,))
+    # execute_with_retry(cursor, RETRY_AWARE_BATCH_UPDATE_SQL, (batch_id,))
 
     conn.commit()
 
@@ -275,3 +275,26 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             status_code=500,
             mimetype="application/json"
         )
+
+
+if __name__ == "__main__":
+
+    req = {
+      "config_id": 4,
+      "file_name": "ID Pricing.xlsx",
+      "file_path": "/sites/BelivData/Shared Documents/Finanzas/1.RGM/ID Pricing.xlsx",
+      "source_type": "SharePoint",
+      "active_flag": True,
+      "created_at": "2025-05-20 10:00:00+00:00",
+      "last_run_date": None,
+      "sharepoint_site_url": "https://mariposacbc.sharepoint.com/sites/BelivData/",
+      "sharepoint_file_path": "/Shared Documents/Finanzas/1.RGM/ID Pricing.xlsx",
+      "target_folder_path_adls": "creado_interno/id_pricing",
+      "expected_file_format": "xlsx",
+      "schedule": "daily",
+      "refresh_time": 600000,
+      "destination_table": "silver_id_pricing",
+      "notebook_path": "/Workspace/Notebooks/Ingestion/id_pricing",
+      "batch_id": "BATCH_20251217_021615_d18f9c"
+    }
+    main(req)
