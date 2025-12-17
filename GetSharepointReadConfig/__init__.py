@@ -161,7 +161,7 @@ def start_batch():
 
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   🏷️  Batch Name: {batch_name}")
-        now = datetime.datetime.utcnow()
+        now = datetime.utcnow()
 
 
         with get_db_connection() as conn:
