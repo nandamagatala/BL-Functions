@@ -187,7 +187,7 @@ def start_batch():
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
                 cursor.execute(insert_sql, (
-                    batch_id, batch_name, "Azure Function", now, None, "Running",
+                    batch_execution_id, batch_name, "Azure Function", now, None, "Running",
                     total_files, -1, -1, now, now, -1
                 ))
 
