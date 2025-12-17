@@ -11,6 +11,6 @@ pandas
 cryptography==3.4.8
 databricks-sql-connector
 packaging
-pyarrow 
+pyarrow
 requests
-git+https://{LIBRARY_TOOLS_TOKEN}@dev.azure.com/{LIBRARY_TOOLS_REPO}@{LIBRARY_TOOLS_BRANCH}
+git+https://${LIBRARY_TOOLS_TOKEN}@dev.azure.com/${LIBRARY_TOOLS_REPO}@${LIBRARY_TOOLS_BRANCH}
