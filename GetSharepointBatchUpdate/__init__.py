@@ -8,6 +8,13 @@ from datetime import datetime
 
 # --------------------------- SQL ---------------------------
 
+GET_LATEST_BATCH_SQL = """
+SELECT batch_id
+FROM beliv_prd.synexis.File_Ingestion_Batch
+ORDER BY start_time DESC
+LIMIT 1
+"""
+
 RETRY_AWARE_BATCH_UPDATE_SQL = """
 MERGE INTO beliv_prd.synexis.File_Ingestion_Batch b
 USING (
@@ -58,7 +65,7 @@ def get_db_connection():
 
 # --------------------------- Retry Helper ---------------------------
 
-def execute_with_retry(cursor, sql_text, params, retries=3, wait=2):
+def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
     for attempt in range(retries):
         try:
             cursor.execute(sql_text, params)
@@ -68,7 +75,7 @@ def execute_with_retry(cursor, sql_text, params, retries=3, wait=2):
                 "DELTA_METADATA_CHANGED" in str(e)
                 or "ConcurrentAppendException" in str(e)
             ):
-                logging.warning(f"Retrying SQL due to concurrency issue ({attempt+1}/{retries})")
+                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
                 time.sleep(wait)
             else:
                 raise
@@ -76,25 +83,30 @@ def execute_with_retry(cursor, sql_text, params, retries=3, wait=2):
 # --------------------------- HTTP Trigger ---------------------------
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info("🔁 Retry-aware batch status updater triggered")
+    logging.info("🔁 Batch snapshot updater triggered (no parameters)")
+
+    conn = None
+    cursor = None
 
     try:
-        # Accept batch_id from JSON body or query param
-        body = req.get_json(silent=True) or {}
-        batch_id = body.get("batch_id") or req.params.get("batch_id")
-
-        if not batch_id:
-            return func.HttpResponse(
-                json.dumps({"error": "batch_id is required"}),
-                status_code=400,
-                mimetype="application/json"
-            )
-
-        logging.info(f"Processing batch_id: {batch_id}")
-
         conn = get_db_connection()
         cursor = conn.cursor()
 
+        # Step 1: Resolve latest batch_id
+        cursor.execute(GET_LATEST_BATCH_SQL)
+        row = cursor.fetchone()
+
+        if not row or not row[0]:
+            return func.HttpResponse(
+                json.dumps({"status": "no_batches_found"}),
+                status_code=200,
+                mimetype="application/json"
+            )
+
+        batch_id = row[0]
+        logging.info(f"Resolved latest batch_id: {batch_id}")
+
+        # Step 2: Execute retry-aware merge
         execute_with_retry(
             cursor,
             RETRY_AWARE_BATCH_UPDATE_SQL,
@@ -102,8 +114,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
         conn.commit()
-        cursor.close()
-        conn.close()
 
         return func.HttpResponse(
             json.dumps({
@@ -126,3 +136,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             status_code=500,
             mimetype="application/json"
         )
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
