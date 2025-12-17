@@ -13,4 +13,4 @@ databricks-sql-connector
 packaging
 pyarrow
 requests
-git+https://${LIBRARY_TOOLS_TOKEN}@dev.azure.com/${LIBRARY_TOOLS_REPO}@${LIBRARY_TOOLS_BRANCH}
+git+https://$LIBRARY_TOOLS_TOKEN@dev.azure.com/$LIBRARY_TOOLS_REPO@$LIBRARY_TOOLS_BRANCH
