@@ -4,19 +4,39 @@ import azure.functions as func
 import databricks.sql as sql
 import os
 import time
-from datetime import datetime
+import datetime
+from zoneinfo import ZoneInfo
+
+
+
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis" 
+INGEST_BATCH_TABLE = f"{DB_SCHEMA}.file_ingestion_batch"
+SYNEXYS_INGESTION_AUDIT_TABLE = f"{DB_SCHEMA}.File_Ingestion_Execution"
+
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
+
 
 # --------------------------- SQL ---------------------------
 
-GET_LATEST_BATCH_SQL = """
+GET_LATEST_BATCH_SQL = f"""
 SELECT batch_id
-FROM beliv_prd.synexis.File_Ingestion_Batch
+FROM {INGEST_BATCH_TABLE}
 ORDER BY start_time DESC
 LIMIT 1
 """
 
-RETRY_AWARE_BATCH_UPDATE_SQL = """
-MERGE INTO beliv_prd.synexis.File_Ingestion_Batch b
+RETRY_AWARE_BATCH_UPDATE_SQL = f"""
+MERGE INTO {INGEST_BATCH_TABLE} b
 USING (
     SELECT
         batch_id,
@@ -25,13 +45,13 @@ USING (
         COUNT(CASE WHEN status = 'skipped' THEN 1 END) AS skipped_cnt
     FROM (
         SELECT e.*
-        FROM beliv_prd.synexis.File_Ingestion_Execution e
+        FROM {SYNEXYS_INGESTION_AUDIT_TABLE} e
         JOIN (
             SELECT
                 batch_id,
                 config_id,
                 MAX(last_updated_at) AS max_updated
-            FROM beliv_prd.synexis.File_Ingestion_Execution
+            FROM {SYNEXYS_INGESTION_AUDIT_TABLE}
             WHERE batch_id = ?
             GROUP BY batch_id, config_id
         ) latest
@@ -119,7 +139,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             json.dumps({
                 "status": "success",
                 "batch_id": batch_id,
-                "updated_at": datetime.utcnow().isoformat()
+                "updated_at": get_gt_tz_now().isoformat()
             }),
             status_code=200,
             mimetype="application/json"

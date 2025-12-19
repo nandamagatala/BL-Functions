@@ -8,7 +8,8 @@ import databricks.sql as sql
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
-from datetime import datetime, timezone, timedelta
+##from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from typing import List, Dict, Optional, Any
 import traceback
 import requests
@@ -23,6 +24,19 @@ BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
 BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 FILE_INGEST_CONFIG_TABLE = f"{DB_SCHEMA}.file_ingestion_config"
 INGEST_BATCH_TABLE = f"{DB_SCHEMA}.file_ingestion_batch"
+
+
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
+
 
 # ------------------------- DB and SharePoint Setup -------------------------
 def get_db_connection():
@@ -70,7 +84,7 @@ def safe_dict_from_row(row, field_names: List[str]) -> Dict:
 # ------------------------- Logic Implementation -------------------------
 # def insert_batch_record(cursor, ingest_batch_table):
 #     logging.info("Inserting new batch record...")
-#     now = datetime.datetime.utcnow()
+#     now = get_gt_tz_now()
 #     batch_id = f"BATCH-{now.strftime('%Y%m%d_%H%M%S')}"
 #     insert_sql = f'''
 #         INSERT INTO {ingest_batch_table} (
@@ -156,12 +170,12 @@ def start_batch():
         batch_config = get_batch_config("Synexis_Daily_Ingestion")
 
         # Generate unique batch_id
-        batch_execution_id = f"BATCH_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        batch_execution_id = f"BATCH_{get_gt_tz_now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         batch_name = batch_config['batch_name']
 
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   🏷️  Batch Name: {batch_name}")
-        now = datetime.utcnow()
+        now = get_gt_tz_now()
 
 
         with get_db_connection() as conn:
