@@ -3,6 +3,7 @@ import json
 import logging
 import datetime
 import time
+from zoneinfo import ZoneInfo
 import azure.functions as func
 from azure.storage.blob import BlobServiceClient
 # from iotools.handler.iohandler import Nullability
@@ -13,20 +14,26 @@ import databricks.sql as sql  # Databricks SQL connection
 
 
 # Env variables
-blob_connection_str = "DefaultEndpointsProtocol=https;AccountName=dlbelivdataprod;AccountKey=RvATTFM6WOKosdVRYx6750rySSj/zbsCKnyPULftDECHzO+WLofKo8Dez8tN0BOXLlzqliSEUBhR+AStIW7Rwg==;EndpointSuffix=core.windows.net"
-container_name = "zona-crudos"
-client_id = "a94dfcd0-8d83-4267-a74b-32047738481f"
-client_secret = "IvY8Q~aOHzxTZn8A-QK1CuTZOb3pIpBFdBy0wdcu"
-ingest_aud_table = "beliv_prd.synexis.File_Ingestion_Execution"
-ingest_batch_table = "beliv_prd.synexis.File_Ingestion_Batch"
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+SYNEXYS_INGESTION_AUDIT_TABLE = f"{DB_SCHEMA}.File_Ingestion_Execution"
+INGEST_BATCH_TABLE = f"{DB_SCHEMA}.file_ingestion_batch"
+client_id = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_ID")
+client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
+container_name = os.environ.get("CONTAINER")
+blob_connection_str = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
 
-server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
-http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
-databricks_token = 'dapi101b6c0e7574af7ab141618e41225e4c-3'
+ 
+ 
+
+server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+databricks_token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+	 
 
 
-RETRY_AWARE_BATCH_UPDATE_SQL = """
-MERGE INTO beliv_prd.synexis.File_Ingestion_Batch b
+RETRY_AWARE_BATCH_UPDATE_SQL = f"""
+MERGE INTO {INGEST_BATCH_TABLE}  b
 USING (
     SELECT
         batch_id,
@@ -35,13 +42,13 @@ USING (
         COUNT(CASE WHEN status = 'skipped' THEN 1 END) AS skipped_cnt
     FROM (
         SELECT e.*
-        FROM beliv_prd.synexis.File_Ingestion_Execution e
+        FROM {SYNEXYS_INGESTION_AUDIT_TABLE} e
         JOIN (
             SELECT
                 batch_id,
                 config_id,
                 MAX(last_updated_at) AS max_updated
-            FROM beliv_prd.synexis.File_Ingestion_Execution
+            FROM {SYNEXYS_INGESTION_AUDIT_TABLE}
             WHERE batch_id = ?
             GROUP BY batch_id, config_id
         ) latest
@@ -65,20 +72,23 @@ WHEN MATCHED THEN UPDATE SET
     b.last_updated_at = CURRENT_TIMESTAMP;
 """
 
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
     logging.info("Establishing Databricks SQL connection...")
-    # server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
-    # http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
-    # databricks_token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+    server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+    http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+    databricks_token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 
-
-    server_hostname = 'adb-2702793180102599.19.azuredatabricks.net'
-    http_path = '/sql/1.0/warehouses/87c4789c76dbf319'
-    databricks_token = 'dapi101b6c0e7574af7ab141618e41225e4c-3'
-
+ 
     if not all([server_hostname, http_path, databricks_token]):
         raise ValueError("Missing required Databricks connection environment variables")
 
@@ -114,7 +124,7 @@ def parse_request(req):
     return req.get_json()
 
 def enrich_target_path(config: dict) -> dict:
-    today = datetime.datetime.utcnow().strftime("%Y/%m/%d")
+    today = get_gt_tz_now().strftime("%Y/%m/%d")
     config["target_folder_path_adls"] = (
         f"{config['target_folder_path_adls'].rstrip('/')}/{today}"
     )
@@ -122,7 +132,7 @@ def enrich_target_path(config: dict) -> dict:
 
 def create_execution_log(cursor, conn, config, ingestion_start):
     sql_text = f"""
-        INSERT INTO beliv_prd.synexis.File_Ingestion_Execution (
+        INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
             config_id, file_name, file_path, source_type, ingestion_date,
             status, ingestion_start, error_message, last_updated_at,
             records_ingested, triggered_by, comments, batch_id
@@ -145,7 +155,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
     conn.commit()
 
     cursor.execute(
-        "SELECT MAX(execution_id) FROM beliv_prd.synexis.File_Ingestion_Execution WHERE config_id = ?",
+        f"SELECT MAX(execution_id) FROM {SYNEXYS_INGESTION_AUDIT_TABLE} WHERE config_id = ?",
         (config["config_id"],)
     )
     return cursor.fetchone()[0]
@@ -180,11 +190,11 @@ def upload_to_blob(config: dict, file_content: bytes) -> str:
     return blob_path
 
 def mark_success(cursor, conn, config, execution_id,batch_id):
-    now = datetime.datetime.utcnow()
+    now = get_gt_tz_now()
 
     # 1. Mark execution as success
-    execute_with_retry(cursor, """
-        UPDATE beliv_prd.synexis.File_Ingestion_Execution
+    execute_with_retry(cursor, f"""
+        UPDATE {SYNEXYS_INGESTION_AUDIT_TABLE}
         SET status = 'success',
             ingestion_end = ?,
             last_updated_at = ?
@@ -200,11 +210,11 @@ def mark_failure(cursor, conn, config, execution_id, error,batch_id):
     if not cursor or not execution_id:
         return
 
-    now = datetime.datetime.utcnow()
+    now = get_gt_tz_now()
 
     # 1. Mark execution as failed
-    execute_with_retry(cursor, """
-        UPDATE beliv_prd.synexis.File_Ingestion_Execution
+    execute_with_retry(cursor, f"""
+        UPDATE {SYNEXYS_INGESTION_AUDIT_TABLE}
         SET status = 'failed',
             ingestion_end = ?,
             error_message = ?,
@@ -220,7 +230,7 @@ def mark_failure(cursor, conn, config, execution_id, error,batch_id):
 
 
 def run_sharepoint_ingestion(config: dict) -> dict:
-    ingestion_start = datetime.datetime.utcnow()
+    ingestion_start = get_gt_tz_now()
     execution_id = None
 
     conn, cursor = None, None
