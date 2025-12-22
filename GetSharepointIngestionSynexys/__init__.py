@@ -212,7 +212,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
 
         # conn.rollback()
 
-        raise DatabaseError(f"Failed to create execution log: {str(e)}")
+        raise e
 
 
 
