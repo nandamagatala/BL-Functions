@@ -3,15 +3,15 @@ import json
 import logging
 import datetime
 import time
+import uuid
+import traceback
 from zoneinfo import ZoneInfo
 import azure.functions as func
 from azure.storage.blob import BlobServiceClient
-# from iotools.handler.iohandler import Nullability
 from office365.runtime.auth.authentication_context import AuthenticationContext
 from office365.sharepoint.client_context import ClientContext
 from office365.sharepoint.files.file import File
 import databricks.sql as sql  # Databricks SQL connection
-
 
 # Env variables
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
@@ -23,14 +23,9 @@ client_secret = os.environ.get("SHAREPOINT_BELIV_DATA_CLIENT_SECRET")
 container_name = os.environ.get("CONTAINER")
 blob_connection_str = os.environ.get("STORAGE_DLBELIVDATA_CONNECTION")
 
- 
- 
-
 server_hostname = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
 http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 databricks_token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
-	 
-
 
 RETRY_AWARE_BATCH_UPDATE_SQL = f"""
 MERGE INTO {INGEST_BATCH_TABLE}  b
@@ -72,6 +67,7 @@ WHEN MATCHED THEN UPDATE SET
     b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala');
 """
 
+
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
     """
@@ -88,7 +84,6 @@ def get_db_connection():
     http_path = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
     databricks_token = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 
- 
     if not all([server_hostname, http_path, databricks_token]):
         raise ValueError("Missing required Databricks connection environment variables")
 
@@ -110,18 +105,20 @@ def execute_with_retry(cursor, query, params=(), max_retries=3, retry_wait=1):
         except Exception as e:
             error_str = str(e)
             if (
-                ("DELTA_METADATA_CHANGED" in error_str or "ConcurrentAppendException" in error_str)
-                and attempt < max_retries - 1
+                    ("DELTA_METADATA_CHANGED" in error_str or "ConcurrentAppendException" in error_str)
+                    and attempt < max_retries - 1
             ):
                 logging.warning(f"{error_str}, retrying... ({attempt + 1}/{max_retries})")
                 time.sleep(retry_wait)
             else:
                 raise e
 
+
 def parse_request(req):
     if isinstance(req, dict):
         return req
     return req.get_json()
+
 
 def enrich_target_path(config: dict) -> dict:
     today = get_gt_tz_now().strftime("%Y/%m/%d")
@@ -130,48 +127,107 @@ def enrich_target_path(config: dict) -> dict:
     )
     return config
 
+
 def create_execution_log(cursor, conn, config, ingestion_start):
-    sql_text = f"""
-        INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
-            config_id, file_name, file_path, source_type, ingestion_date,
-            status, ingestion_start, error_message, last_updated_at,
-            records_ingested, triggered_by, comments, batch_id
-        )
-        VALUES (?, ?, ?, ?, ?, 'in_progress', ?, '', ?, 0, ?, ?, ?)
     """
+    Create ingestion execution log entry with application-generated execution_id
+    (aligned with start_batch pattern)
+    """
+    start_time = time.time()
 
-    execute_with_retry(cursor, sql_text, (
-        config["config_id"],
-        config["file_name"],
-        config.get("file_path"),
-        config.get("source_type", "SharePoint"),
-        ingestion_start.date(),
-        ingestion_start,
-        ingestion_start,
-        os.environ.get("TRIGGERED_BY_EMAIL", "system"),
-        "Ingested from SharePoint",
-        config.get("batch_id")
-    ))
-    conn.commit()
+    try:
+        logging.info("📝 Creating ingestion execution log")
 
-    cursor.execute(
-        f"SELECT MAX(execution_id) FROM {SYNEXYS_INGESTION_AUDIT_TABLE} WHERE config_id = ?",
-        (config["config_id"],)
-    )
-    return cursor.fetchone()[0]
+        # Generate execution_id (same philosophy as start_batch)
+        execution_id = (
+            f"EXEC_{config['config_id']}_"
+            f"{ingestion_start.strftime('%Y%m%d_%H%M%S')}_"
+            f"{uuid.uuid4().hex[:6]}"
+        )
+
+        sql_text = f"""
+            INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
+                execution_id,
+                config_id,
+                file_name,
+                file_path,
+                source_type,
+                ingestion_date,
+                status,
+                ingestion_start,
+                error_message,
+                last_updated_at,
+                records_ingested,
+                triggered_by,
+                comments,
+                batch_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, '', ?, 0, ?, ?, ?)
+        """
+
+        insert_start_time = time.time()
+
+        execute_with_retry(
+            cursor,
+            sql_text,
+            (
+                execution_id,
+                config["config_id"],
+                config["file_name"],
+                config.get("file_path"),
+                config.get("source_type", "SharePoint"),
+                ingestion_start.date(),
+                ingestion_start,
+                ingestion_start,
+                os.environ.get("TRIGGERED_BY_EMAIL", "system"),
+                "Ingested from SharePoint",
+                config.get("batch_id")
+            )
+        )
+
+        insert_time = time.time() - insert_start_time
+
+        commit_start_time = time.time()
+        conn.commit()
+        commit_time = time.time() - commit_start_time
+
+        total_time = time.time() - start_time
+
+        logging.info("✅ Execution log created successfully")
+        logging.info(f"   🆔 Execution ID: {execution_id}")
+        logging.info(f"   ⚡ Insert time: {insert_time:.3f}s")
+        logging.info(f"   ⚡ Commit time: {commit_time:.3f}s")
+        logging.info(f"   ⚡ Total time: {total_time:.3f}s")
+
+        return execution_id
+
+    except Exception as e:
+        total_time = time.time() - start_time
+
+        logging.error(f"❌ Error creating execution log: {str(e)}")
+        logging.error(f"   📊 Failed after {total_time:.3f}s")
+        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        conn.rollback()
+
+        raise DatabaseError(f"Failed to create execution log: {str(e)}")
+
+
+
 
 def fetch_file_from_sharepoint(config: dict) -> bytes:
     auth = AuthenticationContext(config["sharepoint_site_url"])
 
     if not auth.acquire_token_for_app(
-        client_id= client_id, #os.environ["SP_CLIENT_ID"],
-        client_secret= client_secret  #os.environ["SP_CLIENT_SECRET"]
+            client_id=client_id,  # os.environ["SP_CLIENT_ID"],
+            client_secret=client_secret  # os.environ["SP_CLIENT_SECRET"]
     ):
         raise Exception("SharePoint authentication failed")
 
     ctx = ClientContext(config["sharepoint_site_url"], auth)
     file_response = File.open_binary(ctx, config["file_path"])
     return file_response.content
+
 
 def upload_to_blob(config: dict, file_content: bytes) -> str:
     blob_path = f"{config['target_folder_path_adls']}/{config['file_name']}"
@@ -182,14 +238,15 @@ def upload_to_blob(config: dict, file_content: bytes) -> str:
     )
 
     blob_client = blob_service.get_blob_client(
-        container=container_name, #os.environ["CONTAINER"],
+        container=container_name,  # os.environ["CONTAINER"],
         blob=blob_path
     )
 
     blob_client.upload_blob(file_content, overwrite=True)
     return blob_path
 
-def mark_success(cursor, conn, config, execution_id,batch_id):
+
+def mark_success(cursor, conn, config, execution_id, batch_id):
     now = get_gt_tz_now()
 
     # 1. Mark execution as success
@@ -206,7 +263,8 @@ def mark_success(cursor, conn, config, execution_id,batch_id):
 
     conn.commit()
 
-def mark_failure(cursor, conn, config, execution_id, error,batch_id):
+
+def mark_failure(cursor, conn, config, execution_id, error, batch_id):
     if not cursor or not execution_id:
         return
 
@@ -228,7 +286,6 @@ def mark_failure(cursor, conn, config, execution_id, error,batch_id):
     conn.commit()
 
 
-
 def run_sharepoint_ingestion(config: dict) -> dict:
     ingestion_start = get_gt_tz_now()
     execution_id = None
@@ -237,7 +294,7 @@ def run_sharepoint_ingestion(config: dict) -> dict:
 
     try:
         enriched_config = enrich_target_path(config)
-        batch_id=enriched_config.get("batch_id")
+        batch_id = enriched_config.get("batch_id")
 
         conn, cursor = get_db_connection(), None
         cursor = conn.cursor()
@@ -248,7 +305,7 @@ def run_sharepoint_ingestion(config: dict) -> dict:
 
         blob_path = upload_to_blob(enriched_config, file_content)
 
-        mark_success(cursor, conn, enriched_config, execution_id,batch_id)
+        mark_success(cursor, conn, enriched_config, execution_id, batch_id)
 
         return {
             "status": "success",
@@ -258,7 +315,7 @@ def run_sharepoint_ingestion(config: dict) -> dict:
         }
 
     except Exception as e:
-        mark_failure(cursor, conn, enriched_config, execution_id, str(e),batch_id)
+        mark_failure(cursor, conn, enriched_config, execution_id, str(e), batch_id)
         raise
 
     finally:
@@ -267,7 +324,7 @@ def run_sharepoint_ingestion(config: dict) -> dict:
 
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
-# def main(req):
+    # def main(req):
     try:
         config = parse_request(req)
         result = run_sharepoint_ingestion(config)

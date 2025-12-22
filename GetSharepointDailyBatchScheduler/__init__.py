@@ -157,7 +157,7 @@ def get_next_due_daily_batch() -> Optional[Dict]:
                     WHERE bel.status = 'Running'
                     AND bc.active_flag = true
                     AND UPPER(bc.frequency) = 'DAILY'
-                    AND UPPER(bc.batch_name) like '%INGESTION%'
+                    AND UPPER(bc.batch_name) like '%DATABRICKS%'
                     LIMIT 1
                 """
 
@@ -192,7 +192,7 @@ def get_next_due_daily_batch() -> Optional[Dict]:
                         ON bc.batch_name = bel.batch_name
                     WHERE bc.active_flag = true
                     AND UPPER(bc.frequency) = 'DAILY'
-                    AND UPPER(bc.batch_name) like '%INGESTION%'
+                    AND UPPER(bc.batch_name) like '%DATABRICKS%'
                     GROUP BY 
                         bc.batch_id, bc.batch_name, bc.frequency, bc.description,
                         bc.max_parallel_jobs, bc.max_retry_count, bc.retry_interval_minutes,
@@ -249,7 +249,7 @@ def is_daily_batch_currently_running(batch_id: str) -> bool:
             JOIN {BATCH_CONFIG_TABLE} bc ON bel.batch_name = bc.batch_name
             WHERE bc.batch_id = ?
             AND bc.frequency = 'DAILY'
-            AND UPPER(bc.batch_name) like '%INGESTION%'
+            AND UPPER(bc.batch_name) like '%DATABRICKS%'
             AND bel.status IN ('Running', 'Pending', 'Triggered')
             AND bel.end_time IS NULL
         """
