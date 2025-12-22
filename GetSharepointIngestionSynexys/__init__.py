@@ -147,7 +147,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
 
         sql_text = f"""
             INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
-                batch_id,
+                batch_id.
                 execution_id,
                 config_id,
                 file_name,
@@ -161,8 +161,9 @@ def create_execution_log(cursor, conn, config, ingestion_start):
                 records_ingested,
                 triggered_by,
                 comments
+                
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, '', ?, 0, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Running', ?, '', ?, 0, ?, ?)
         """
 
         insert_start_time = time.time()
@@ -189,7 +190,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
         insert_time = time.time() - insert_start_time
 
         commit_start_time = time.time()
-        conn.commit()
+        # conn.commit()
         commit_time = time.time() - commit_start_time
 
         total_time = time.time() - start_time
@@ -209,7 +210,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
         logging.error(f"   📊 Failed after {total_time:.3f}s")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
 
-        conn.rollback()
+        # conn.rollback()
 
         raise DatabaseError(f"Failed to create execution log: {str(e)}")
 
