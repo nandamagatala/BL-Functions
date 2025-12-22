@@ -69,7 +69,7 @@ WHEN MATCHED THEN UPDATE SET
         WHEN s.success_cnt = b.total_files THEN 'success'
         ELSE 'Running'
     END,
-    b.last_updated_at = CURRENT_TIMESTAMP;
+    b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala');
 """
 
 # --------------------------- Time Utilities ---------------------------
