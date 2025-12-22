@@ -147,7 +147,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
 
         sql_text = f"""
             INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
-                batch_id.
+                batch_id,
                 execution_id,
                 config_id,
                 file_name,
