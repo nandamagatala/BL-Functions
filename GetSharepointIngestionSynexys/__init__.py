@@ -147,6 +147,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
 
         sql_text = f"""
             INSERT INTO {SYNEXYS_INGESTION_AUDIT_TABLE} (
+                batch_id,
                 execution_id,
                 config_id,
                 file_name,
@@ -159,8 +160,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
                 last_updated_at,
                 records_ingested,
                 triggered_by,
-                comments,
-                batch_id
+                comments
             )
             VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, '', ?, 0, ?, ?, ?)
         """
@@ -171,6 +171,7 @@ def create_execution_log(cursor, conn, config, ingestion_start):
             cursor,
             sql_text,
             (
+                config.get("batch_id"),
                 execution_id,
                 config["config_id"],
                 config["file_name"],
@@ -180,8 +181,8 @@ def create_execution_log(cursor, conn, config, ingestion_start):
                 ingestion_start,
                 ingestion_start,
                 os.environ.get("TRIGGERED_BY_EMAIL", "system"),
-                "Ingested from SharePoint",
-                config.get("batch_id")
+                "Ingested from SharePoint"
+
             )
         )
 
