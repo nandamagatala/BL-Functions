@@ -66,11 +66,23 @@ WHEN MATCHED THEN UPDATE SET
     b.successful_files = s.success_cnt,
     b.failed_files     = s.failed_cnt,
     b.skip_files       = s.skipped_cnt,
+
     b.status = CASE
         WHEN s.failed_cnt > 0 THEN 'failed'
         WHEN s.success_cnt = b.total_files THEN 'success'
         ELSE 'Running'
     END,
+
+    b.end_time = CASE
+        WHEN b.end_time IS NULL
+             AND (
+                  s.failed_cnt > 0
+                  OR s.success_cnt = b.total_files
+             )
+        THEN from_utc_timestamp(current_timestamp(), 'America/Guatemala')
+        ELSE b.end_time
+    END,
+
     b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala')
 """
 
