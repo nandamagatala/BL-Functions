@@ -5,7 +5,8 @@ import json
 import time
 import traceback
 import requests
-from datetime import datetime, timezone, timedelta
+import datetime
+from zoneinfo import ZoneInfo
 from typing import List, Dict, Optional, Any
 import databricks.sql as sql
 
@@ -23,6 +24,17 @@ SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 
 LOGIC_APP_URL = os.environ.get("LOGIC_APP_URL")
 LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
+INGESTION_LOGIC_APP_URL = os.environ.get("INGESTION_LOGIC_APP_URL")
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
 
 # Daily batch specific constants
 DAILY_FREQUENCY = "DAILY"
@@ -42,7 +54,7 @@ def main(timer: func.TimerRequest) -> None:
     request_start_time = time.time()
 
     # Check if timer is past due
-    utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
+    utc_timestamp = get_gt_tz_now().isoformat()
 
     if timer.past_due:
         logging.warning('⚠️  The timer trigger is past due!')
@@ -235,7 +247,6 @@ def get_next_due_daily_batch() -> Optional[Dict]:
         raise DailyBatchSchedulerError(f"Failed to get next due daily batch: {str(e)}")
 
 
-
 def is_daily_batch_currently_running(batch_id: str) -> bool:
     """
     Check if a daily batch is currently running
@@ -297,15 +308,14 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
             "scheduled_execution": True,
             "execution_mode": "single_batch",
             "priority_selected": True,
-            "trigger_timestamp": datetime.now(timezone.utc).isoformat()
+            "trigger_timestamp": get_gt_tz_now().isoformat()
         }
 
         # Logic App trigger URL
         # logic_app_url = f"{LOGIC_APP_URL}?api-version=2016-10-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig={LOGIC_APP_SIG}"
 
-            
         # ------------------------- CONFIG -------------------------
-        logic_app_url = "https://prod-50.eastus2.logic.azure.com:443/workflows/aaae2130ab6c427a8f5522e05fc38c21/triggers/When_a_HTTP_request_is_received/paths/invoke?api-version=2016-10-01&sp=%2Ftriggers%2FWhen_a_HTTP_request_is_received%2Frun&sv=1.0&sig=FRqtJOy7CAjisAntaJr8K3tySFun9Kd7BmYOcondN-k"
+        logic_app_url = INGESTION_LOGIC_APP_URL
 
         headers = {
             "Content-Type": "application/json"
@@ -338,7 +348,7 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
                 'trigger_time_seconds': round(trigger_time, 3),
                 'logic_app_response': response.text[:500] if response.text else "No response body",
                 'trigger_type': 'timer_scheduled',
-                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'timestamp': get_gt_tz_now().isoformat(),
                 'scheduler_type': 'daily_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
@@ -355,7 +365,7 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
                 'status_code': response.status_code,
                 'trigger_time_seconds': round(trigger_time, 3),
                 'trigger_type': 'timer_scheduled',
-                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'timestamp': get_gt_tz_now().isoformat(),
                 'scheduler_type': 'daily_batch_scheduler_timer',
                 'execution_mode': 'single_batch'
             }
@@ -373,7 +383,7 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
             'trigger_type': 'timer_scheduled',
-            'timestamp': datetime.now(timezone.utc).isoformat(),
+            'timestamp': get_gt_tz_now().isoformat(),
             'scheduler_type': 'daily_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
@@ -391,7 +401,7 @@ def trigger_logic_app_for_daily_batch(batch_config: Dict) -> Dict:
             'error': error_msg,
             'trigger_time_seconds': round(trigger_time, 3),
             'trigger_type': 'timer_scheduled',
-            'timestamp': datetime.now(timezone.utc).isoformat(),
+            'timestamp': get_gt_tz_now().isoformat(),
             'scheduler_type': 'daily_batch_scheduler_timer',
             'execution_mode': 'single_batch'
         }
