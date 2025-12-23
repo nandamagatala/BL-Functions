@@ -1,11 +1,22 @@
 import azure.functions as func
 import logging
 import json
-from datetime import datetime
+import datetime
+from zoneinfo import ZoneInfo
 import databricks.sql as sql
 import traceback
 import time
 import os
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+	
 
 # Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
@@ -32,7 +43,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         
         logging.info("=" * 80)
         logging.info("🔄 BATCH STATUS UPDATER - REQUEST STARTED")
-        logging.info(f"📅 Request timestamp: {datetime.now().isoformat()}")
+        logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
         logging.info(f"📋 Request body preview:")
         
@@ -213,7 +224,7 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
                 "successful_updates": successful_updates,
                 "failed_updates": failed_updates
             },
-            "update_timestamp": datetime.now().isoformat(),
+            "update_timestamp": get_gt_tz_now().isoformat(),
             "processing_time_seconds": operation_time
         }
 
@@ -324,7 +335,7 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
             "batch_execution_id": batch_execution_id,
             "batch_success": batch_success,
             "final_statistics": batch_stats,
-            "finalization_timestamp": datetime.now().isoformat(),
+            "finalization_timestamp": get_gt_tz_now().isoformat(),
             "processing_time_seconds": operation_time
         }
 
@@ -422,7 +433,7 @@ def update_workflow_status_endpoint(req_body: dict) -> func.HttpResponse:
             "action": "update_workflow_status",
             "workflow_execution_id": workflow_execution_id,
             "new_status": status,
-            "update_timestamp": datetime.now().isoformat(),
+            "update_timestamp": get_gt_tz_now().isoformat(),
             "processing_time_seconds": operation_time
         }
 
@@ -501,7 +512,7 @@ def update_batch_execution_with_layer_metrics(
                 "running": running_count,
                 "total": total_count
             },
-            "last_updated": datetime.now().isoformat()
+            "last_updated": get_gt_tz_now().isoformat()
         }
         
         # Check if there's an existing error message to preserve
@@ -588,7 +599,7 @@ def update_individual_workflow_status(
             raise ValueError("workflow_execution_id is required")
         
         # Determine end_time based on status
-        end_time = datetime.now() if success or error_message else None
+        end_time = get_gt_tz_now() if success or error_message else None
         
         logging.info(f"   ⏰ End Time: {end_time}")
         if error_message:
@@ -614,7 +625,7 @@ def update_individual_workflow_status(
                     status,
                     end_time,
                     error_message,
-                    datetime.now(),
+                    get_gt_tz_now(),
                     workflow_execution_id
                 ))
                 update_time = time.time() - update_start_time
@@ -783,7 +794,7 @@ def finalize_batch_execution_log(
                 update_start_time = time.time()
                 cursor.execute(update_query, (
                     status,
-                    datetime.now(),
+                    get_gt_tz_now(),
                     error_message,  # This now includes layer information if applicable
                     stats.get('successful_workflows', 0),
                     stats.get('failed_workflows', 0),
