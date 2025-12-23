@@ -6,7 +6,7 @@ import os
 import time
 import datetime
 from zoneinfo import ZoneInfo
-from sendemail import SendEmail
+from .sendemail import SendEmail
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
