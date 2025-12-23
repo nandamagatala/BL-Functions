@@ -6,7 +6,8 @@ import time
 import traceback
 import uuid
 import random  # ✅ ADDED: Missing import
-from datetime import datetime, timezone  # ✅ ADDED: timezone for consistent UTC handling
+import datetime
+from zoneinfo import ZoneInfo
 from typing import List, Dict, Optional, Tuple, Any
 from enum import Enum
 import databricks.sql as sql
@@ -22,11 +23,20 @@ V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
 BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 FILE_INGEST_CONFIG_TABLE = f"{DB_SCHEMA}.file_ingestion_config"
 
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME",
-                                                    "adb-2702793180102599.19.azuredatabricks.net")
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN",
-                                                 "dapiaab2025d5b525ac13cbe25448bb2c03b-3")
-SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH", "/sql/1.0/warehouses/87c4789c76dbf319")
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
 
 
 # ✅ ADDED: Custom exception classes
@@ -61,13 +71,7 @@ def safe_json_dumps(obj: Any, indent: int = 2) -> str:
             return json.dumps({"error": "serialization_failed", "data": str(obj)}, indent=indent)
         except Exception:
             return '{"error": "complete_serialization_failure"}'
-
-
-def get_utc_now() -> datetime:
-    """
-    ✅ ADDED: Consistent UTC datetime function
-    """
-    return datetime.now(timezone.utc)
+ 
 
 
 def store_databricks_run_id_in_batch_log_with_retry(
@@ -115,7 +119,8 @@ def store_databricks_run_id_in_batch_log_with_retry(
                     SELECT 
                         ? as batch_execution_id,
                         ? as executed_workflows,
-                        current_timestamp() as last_updated_at
+                        from_utc_timestamp(current_timestamp(), 'America/Guatemala') AS last_updated_at
+
                 ) AS source
                 ON target.batch_execution_id = source.batch_execution_id
                 WHEN MATCHED THEN 
@@ -270,7 +275,7 @@ def store_databricks_run_id_in_batch_log(
                 existing_data['triggered_workflows'][str(job_id)] = {
                     'workflow_name': workflow_name,
                     'databricks_run_id': int(databricks_run_id),
-                    'trigger_time': get_utc_now().isoformat()
+                    'trigger_time': get_gt_tz_now().isoformat()
                 }
 
                 # Update executed_workflows with the new data
@@ -285,7 +290,7 @@ def store_databricks_run_id_in_batch_log(
 
                 cursor.execute(update_query, (
                     json_data,
-                    get_utc_now(),
+                    get_gt_tz_now(),
                     batch_execution_id
                 ))
                 conn.commit()
@@ -302,7 +307,7 @@ def store_databricks_run_id_in_batch_log(
                     str(job_id): {
                         'workflow_name': workflow_name,
                         'databricks_run_id': int(databricks_run_id),
-                        'trigger_time': get_utc_now().isoformat(),
+                        'trigger_time': get_gt_tz_now().isoformat(),
                         'retry_attempt': True
                     }
                 }
@@ -350,7 +355,7 @@ def update_batch_execution_log_with_triggered_workflows(
         batch_log_data = {
             'triggered_workflows': triggered_workflows_dict,
             'batch_execution_id': batch_execution_id,
-            'update_timestamp': get_utc_now().isoformat(),  # ✅ FIXED: Consistent datetime
+            'update_timestamp': get_gt_tz_now().isoformat(),  # ✅ FIXED: Consistent datetime
             'total_workflows': len(triggered_workflows_dict)
         }
 
@@ -439,7 +444,7 @@ def batch_update_workflow_logs(
         batch_log_data = {
             'triggered_workflows': triggered_workflows_dict,
             'batch_execution_id': batch_execution_id,
-            'update_timestamp': datetime.now().isoformat(),
+            'update_timestamp': get_gt_tz_now().isoformat(),
             'layer': layer,
             'layer_index': layer_index,
             'total_workflows': len(triggered_workflows_dict),
@@ -480,7 +485,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         logging.info("=" * 80)
         logging.info("🚀 BATCH INITIATOR - REQUEST STARTED")
-        logging.info(f"📅 Request timestamp: {datetime.now().isoformat()}")
+        logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
 
         if action == 'initialize_batch':
@@ -524,7 +529,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                     'batch_execution_id': batch_execution_id,
                     'layer': layer,
                     'workflows_updated': len(all_workflows),
-                    'timestamp': datetime.now()
+                    'timestamp': get_gt_tz_now()
                 }),
                 status_code=200 if success else 500,
                 headers={'Content-Type': 'application/json'}
@@ -682,7 +687,7 @@ def trigger_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
                 "workflow_execution_id": "PENDING",  # Will be populated by system
                 "job_id": job_id,
                 "batch_id": batch_id,
-                "trigger_time": datetime.now().isoformat(),
+                "trigger_time": get_gt_tz_now().isoformat(),
                 "batch_execution_id": batch_execution_id,
                 "layer": layer,
                 "requires_monitoring": True,
@@ -1091,7 +1096,7 @@ def get_source_path_for_table(table_name: str) -> dict:
     logging.debug(f"[SOURCE_PATH] Retrieved target_path: {target_path}")
 
     # Build dated path: /YYYY/MM/DD/
-    today = datetime.today()
+    today = get_gt_tz_now()
     dated_path = f"{target_path}/{today:%Y/%m/%d}/"
 
     logging.info(f"[SOURCE_PATH] Final resolved source_path: {dated_path}")
@@ -1301,7 +1306,7 @@ def initialize_batch(req_body: dict) -> func.HttpResponse:
                 }
                 for group in job_groups
             ],
-            "initialization_timestamp": datetime.now().isoformat(),
+            "initialization_timestamp": get_gt_tz_now().isoformat(),
             "processing_time_seconds": time.time() - operation_start_time
         }
 
@@ -1666,12 +1671,12 @@ def check_workflow_staleness(workflow_name: str, frequency: str) -> Tuple[bool, 
             SELECT 
                 workflow_execution_id,
                 end_time,
-                TIMESTAMPDIFF(HOUR, end_time, NOW()) as hours_since_completion
+                TIMESTAMPDIFF(HOUR, end_time,from_utc_timestamp(current_timestamp(), 'America/Guatemala')) as hours_since_completion
             FROM {WORKFLOW_EXECUTION_LOG}
             WHERE workflow_name = ? 
               AND status = ? 
               AND end_time IS NOT NULL
-              AND TIMESTAMPDIFF(HOUR, end_time, NOW()) <= ?
+              AND TIMESTAMPDIFF(HOUR, end_time,from_utc_timestamp(current_timestamp(), 'America/Guatemala')) <= ?
             ORDER BY end_time DESC 
             LIMIT 1
         """
@@ -1763,7 +1768,7 @@ def record_workflow_execution(
                     error_message,
                     is_skipped_due_to_staleness,
                     dependency_check_summary,
-                    get_utc_now(),  # ✅ FIXED: Consistent datetime
+                    get_gt_tz_now(),  # ✅ FIXED: Consistent datetime
                     workflow_name,
                     batch_execution_id
                 ))
@@ -1849,7 +1854,7 @@ def update_batch_execution_log(
                     failed_workflows,
                     skipped_workflows,
                     error_message,
-                    datetime.now(),
+                    get_gt_tz_now(),
                     batch_execution_id
                 ))
                 db_time = time.time() - db_start_time
@@ -1883,7 +1888,7 @@ def start_batch(batch_config: dict, workflows: list):
         logging.info("🚀 STARTING BATCH EXECUTION")
 
         # Generate unique batch_id
-        batch_execution_id = f"BATCH_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        batch_execution_id = f"BATCH_{get_gt_tz_now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
 
         total_jobs = sum(len(g.get('jobs', [])) for g in workflows)
         batch_name = batch_config['batch_name']
@@ -1902,7 +1907,7 @@ def start_batch(batch_config: dict, workflows: list):
                      total_workflows, successful_workflows, failed_workflows,
                      skipped_workflows, last_updated_at)
                     VALUES (?, ?, ?, 'Running', ?, 0, 0, 0, ?)
-                """, (batch_execution_id, batch_name, datetime.now(), total_jobs, datetime.now()))
+                """, (batch_execution_id, batch_name, get_gt_tz_now(), total_jobs, get_gt_tz_now()))
 
                 insert_time = time.time() - insert_start_time
                 rows_affected = cursor.rowcount
