@@ -6,7 +6,7 @@ import os
 import time
 import datetime
 from zoneinfo import ZoneInfo
-from .sendautomatedemail1 import SendAutomatedEmail
+from sendemail import SendEmail
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
@@ -223,11 +223,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             cursor.close()
         if conn:
             conn.close()
-        send_notification(
-            job_name=f"wf_gold_part_master",
-            error_type="failure",
-            table_name=f"gold_part_master",
-            error_message=None,
-            record_payload=None
+    SendEmail(
+        tenant_email= None, client_id=None, client_secret=None, recipients="kinaxis_consultor1@be-liv-externos.com", subject="Test", body="test"
         )
 
