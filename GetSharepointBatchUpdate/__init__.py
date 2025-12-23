@@ -6,7 +6,7 @@ import os
 import time
 import datetime
 from zoneinfo import ZoneInfo
-from sendautomatedemail1 import SendAutomatedEmail
+from .sendautomatedemail1 import SendAutomatedEmail
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
