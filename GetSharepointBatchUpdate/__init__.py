@@ -223,7 +223,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             cursor.close()
         if conn:
             conn.close()
-    mail = SendEmail(
-        tenant_email= None, client_id=None, client_secret=None, recipients="kinaxis_consultor1@be-liv-externos.com", subject="Test", body="test"
-        )
-    mail.sendEmail()
+        mail = SendEmail(
+            tenant_email= None, client_id=None, client_secret=None, recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com", subject="Test", body="test"
+            )
+        mail.sendEmail()
