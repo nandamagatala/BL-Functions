@@ -6,15 +6,16 @@ import os
 import time
 import datetime
 from zoneinfo import ZoneInfo
-
+from sendautomatedemail1 import SendAutomatedEmail
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
-DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis" 
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 INGEST_BATCH_TABLE = f"{DB_SCHEMA}.file_ingestion_batch"
 SYNEXYS_INGESTION_AUDIT_TABLE = f"{DB_SCHEMA}.File_Ingestion_Execution"
-
-
+CLIENT_ID_APPLICATION = os.getenv("CLIENT_ID_APPLICATION")
+CLIENT_SECRET_APPLICATION = os.getenv("CLIENT_SECRET_APPLICATION")
+TENANT_ID_APPLICATION = os.getenv("TENANT_ID_APPLICATION")
 
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
@@ -85,6 +86,54 @@ WHEN MATCHED THEN UPDATE SET
 
     b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala')
 """
+
+
+def send_notification( job_name: str, error_type: str,
+                      table_name: str, error_message: str, record_payload: dict, df_payload=None):
+    """
+    Sends notifications using SendAutomatedEmail based on job name and error type.
+    Config is fetched dynamically from beliv_prd.synexis.notification_config.
+    """
+
+    #  ---  Send Notification (both for warning and error) ---
+    try:
+
+        send_email = SendAutomatedEmail(
+            TENANT_ID_APPLICATION,
+            CLIENT_ID_APPLICATION,
+            CLIENT_SECRET_APPLICATION,
+            table_name,
+            SendAutomatedEmail.Event.WARNING.value if error_type.lower() == "warning"
+            else SendAutomatedEmail.Event.FAILURE.value
+        )
+
+        df = self.to_dataframe(record_payload)
+
+        # Convert the DataFrame to HTML for the email body
+        body = f"""
+            <h2>{error_type.upper()} Notification</h2>
+            <p><b>Table:</b> {table_name}</p>
+            <p><b>Message:</b> {error_message}</p>
+            <p><b>Timestamp:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
+            <p><b>Invalid Records:</b></p>
+            {df.to_html(index=False)}
+            <p><b>Workflow Name:</b> wf_{table_name}</p>
+        """
+
+        section_type = (
+            SendAutomatedEmail.Section.WARNINGS.value
+            if error_type.lower() == "warning"
+            else SendAutomatedEmail.Section.ERRORS.value
+        )
+
+        send_email.addHTML(section_type, body)
+        send_email.sendEmail()
+        # self.globallog.info("[HANDLE_FAILURE] Notification sent successfully", ignore=False)
+        # Inline notification end
+    except Exception as e:
+        raise e
+        # print(f"step 40:{table_name}, {event_code}, {error_type} , {str(e)}")
+        # self.globallog.info(f"[HANDLE_FAILURE] Failed to send notification: {str(e)}", ignore=False)
 
 # --------------------------- DB Connection ---------------------------
 
@@ -174,3 +223,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             cursor.close()
         if conn:
             conn.close()
+        send_notification(
+            job_name=f"wf_gold_part_master",
+            error_type="failure",
+            table_name=f"gold_part_master",
+            error_message=None,
+            record_payload=None
+        )
+
