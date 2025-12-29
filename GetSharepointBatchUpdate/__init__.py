@@ -246,21 +246,23 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # -------------------- Email Notification --------------------
         try:
             if execution_status == "success":
-                subject = f"SUCCESS: Batch Snapshot Update Completed | Batch ID {batch_id}"
+                subject = f"SUCCESS: Daily Ingestion from Sharepoint"
                 body = f"""
-                    Batch Snapshot Update completed successfully.
+                    Daily Ingestion from Sharepoint completed successfully.
 
+                    Batch Name     : Daily Ingestion - Synexis
                     Batch ID       : {batch_id}
                     Status         : SUCCESS
                     Execution Time : {get_gt_tz_now().isoformat()}
 
                     No further action is required.
                     """
-                                else:
-                                    subject = f"FAILED: Batch Snapshot Update | Batch ID {batch_id}"
-                                    body = f"""
-                    Batch Snapshot Update failed.
+            else:
+                subject = f"FAILED: Daily Ingestion from Sharepoint"
+                body = f"""
+                    Daily Ingestion from Sharepoint completed successfully.
 
+                    Batch Name     : Daily Ingestion - Synexis
                     Batch ID       : {batch_id}
                     Status         : FAILED
                     Execution Time : {get_gt_tz_now().isoformat()}
