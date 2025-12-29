@@ -30,12 +30,13 @@ def get_gt_tz_now() -> datetime.datetime:
 
 # --------------------------- SQL ---------------------------
 
-GET_EMAIL_RECIPIENTS_SQL = """
-    SELECT recipients
-    FROM  {EMAIL_DESTINATIONS}
-    WHERE upper(trim(pipeline_name)) = 'DAILY_INGESTION_SYNEXIS'
-    AND event = ?
+GET_EMAIL_RECIPIENTS_SQL = f"""
+SELECT recipients
+FROM {EMAIL_DESTINATIONS}
+WHERE upper(trim(pipeline_name)) = 'DAILY_INGESTION_SYNEXIS'
+  AND event = ?
 """
+
 
 
 RETRY_AWARE_BATCH_UPDATE_SQL = f"""
