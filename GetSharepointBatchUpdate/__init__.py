@@ -89,6 +89,31 @@ WHEN MATCHED THEN UPDATE SET
     b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala')
 """
 
+# --------------------------- DB Connection ---------------------------
+
+def get_db_connection():
+    return sql.connect(
+        server_hostname=os.environ["SYNEXYS_DATABRICKS_SERVER_HOSTNAME"],
+        http_path=os.environ["SYNEXYS_DATABRICKS_HTTP_PATH"],
+        access_token=os.environ["SYNEXYS_DATABRICKS_ACCESS_TOKEN"]
+    )
+
+# --------------------------- Retry Helper ---------------------------
+
+def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
+    for attempt in range(retries):
+        try:
+            cursor.execute(sql_text, params)
+            return
+        except Exception as e:
+            if attempt < retries - 1 and (
+                "DELTA_METADATA_CHANGED" in str(e)
+                or "ConcurrentAppendException" in str(e)
+            ):
+                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
 
 
 # --------------------------- HTTP Trigger ---------------------------
