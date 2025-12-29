@@ -245,33 +245,42 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         # -------------------- Email Notification --------------------
         try:
-            if execution_status == "success":
-                subject = f"SUCCESS: Daily Ingestion from Sharepoint"
-                body = f"""
-                    Daily Ingestion from Sharepoint completed successfully.
+            status_label = execution_status.upper()          # SUCCESS | FAILED
+            subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
 
-                    Batch Name     : Daily Ingestion - Synexis
-                    Batch ID       : {batch_id}
-                    Status         : SUCCESS
-                    Execution Time : {get_gt_tz_now().isoformat()}
+            message = (
+                f"\n\nError Details:\n{error_message}\n\nPlease investigate immediately."
+                if error_message
+                else "\n\nNo further action is required."
+            )
 
-                    No further action is required.
-                    """
-            else:
-                subject = f"FAILED: Daily Ingestion from Sharepoint"
-                body = f"""
-                    Daily Ingestion from Sharepoint completed successfully.
+            subject = f"{subject_prefix}: Daily Ingestion from Sharepoint"
 
-                    Batch Name     : Daily Ingestion - Synexis
-                    Batch ID       : {batch_id}
-                    Status         : FAILED
-                    Execution Time : {get_gt_tz_now().isoformat()}
+            body = f"""
+            <h2>Daily Ingestion - Synexis</h2>
 
-                    Error Details:
-                    {error_message}
+            <p><b>Batch Name:</b> Daily Ingestion - Synexis</p>
+            <p><b>Batch ID:</b> {batch_id}</p>
+            <p><b>Status:</b> {status_label}</p>
+            <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
 
-                    Please investigate immediately.
-                    """
+            <br/>
+            <p>{message}</p>
+            """
+
+            mail = SendEmail(
+                tenant_email=None,
+                client_id=None,
+                client_secret=None,
+                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
+                subject=subject,
+                body=body
+            )
+            mail.sendEmail()
+
+        except Exception:
+            logging.exception("Failed to send notification email")
+
 
             mail = SendEmail(
                 tenant_email=None,
