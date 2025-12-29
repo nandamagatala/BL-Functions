@@ -118,46 +118,29 @@ def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
 
 # --------------------------- HTTP Trigger ---------------------------
 
-# --------------------------- HTTP Trigger ---------------------------
+def resolve_batch_id(req: func.HttpRequest) -> str:
+    batch_id = req.params.get("batch_id")
 
-def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info("🔁 Batch snapshot updater triggered")
+    if not batch_id:
+        try:
+            batch_id = req.get_json().get("batch_id")
+        except ValueError:
+            pass
 
+    if not batch_id:
+        raise ValueError("Missing required parameter: batch_id")
+
+    return batch_id
+
+
+def execute_batch_update(batch_id: str):
     conn = None
     cursor = None
-
-    execution_status = "failed"
-    error_message = None
-    batch_id = None
 
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
 
-        # -------------------- Step 0: Resolve batch_id from request --------------------
-        batch_id = req.params.get("batch_id")
-
-        if not batch_id:
-            try:
-                req_body = req.get_json()
-                batch_id = req_body.get("batch_id")
-            except ValueError:
-                pass
-
-        if not batch_id:
-            error_message = "Missing required parameter: batch_id"
-            return func.HttpResponse(
-                json.dumps({
-                    "status": "failed",
-                    "error": error_message
-                }),
-                status_code=400,
-                mimetype="application/json"
-            )
-
-        logging.info(f"Received batch_id from request: {batch_id}")
-
-        # -------------------- Step 1: Execute retry-aware merge --------------------
         execute_with_retry(
             cursor,
             RETRY_AWARE_BATCH_UPDATE_SQL,
@@ -165,92 +148,122 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
         conn.commit()
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+def send_notification(batch_id, execution_status, error_message):
+    status_label = execution_status.upper()
+    subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
+
+    message = (
+        f"\n\n{error_message}\n\nPlease investigate immediately."
+        if error_message
+        else "\n\nNo further action is required."
+    )
+
+    subject = f"{subject_prefix}: Daily Ingestion from Sharepoint"
+
+    body = f"""
+    <h2>Daily Ingestion - Synexis</h2>
+
+    <p><b>Batch Name:</b> Daily Ingestion - Synexis</p>
+    <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Status:</b> {status_label}</p>
+    <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
+    <br/>
+    <p>{message}</p>
+    """
+
+    event = "success" if execution_status == "success" else "failure"
+
+    # -------------------- Fetch recipients --------------------
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        execute_with_retry(
+            cursor,
+            GET_EMAIL_RECIPIENTS_SQL,
+            (event,)
+        )
+
+        recipients = ";".join(
+            r[0] for r in cursor.fetchall() if r and r[0]
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+    # -------------------- Send email --------------------
+    mail = SendEmail(
+        tenant_email=None,
+        client_id=None,
+        client_secret=None,
+        recipients=recipients,
+        subject=subject,
+        body=body
+    )
+    mail.sendEmail()
+
+
+# --------------------------- HTTP Trigger ---------------------------
+
+def main(req: func.HttpRequest) -> func.HttpResponse:
+    logging.info("🔁 Batch snapshot updater triggered")
+
+    execution_status = "failed"
+    error_message = None
+    batch_id = None
+
+    try:
+        # -------------------- Step 0: Resolve batch_id --------------------
+        batch_id = resolve_batch_id(req)
+
+        # -------------------- Step 1: Execute batch update --------------------
+        execute_batch_update(batch_id)
+
         execution_status = "success"
 
-        return func.HttpResponse(
-            json.dumps({
-                "status": execution_status,
-                "batch_id": batch_id,
-                "updated_at": get_gt_tz_now().isoformat()
-            }),
-            status_code=200,
-            mimetype="application/json"
-        )
+        response = {
+            "status": execution_status,
+            "batch_id": batch_id,
+            "updated_at": get_gt_tz_now().isoformat()
+        }
+        status_code = 200
 
     except Exception as e:
         logging.exception("Batch update failed")
         error_message = str(e)
 
-        return func.HttpResponse(
-            json.dumps({
-                "status": "failed",
-                "batch_id": batch_id,
-                "error": error_message
-            }),
-            status_code=500,
-            mimetype="application/json"
+        response = {
+            "status": "failed",
+            "batch_id": batch_id,
+            "error": error_message
+        }
+        status_code = 500
+
+    # -------------------- Step 2: Send notification (ALWAYS) --------------------
+    try:
+        send_notification(
+            batch_id=batch_id,
+            execution_status=execution_status,
+            error_message=error_message
         )
+    except Exception:
+        logging.exception("Failed to send notification email")
 
-    finally:
-
-        # -------------------- Email Notification --------------------
-        try:
-            status_label = execution_status.upper()          # SUCCESS | FAILED
-            subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
-
-            message = (
-                f"\n\nError Details:\n{error_message}\n\nPlease investigate immediately."
-                if error_message
-                else "\n\nNo further action is required."
-            )
-
-            subject = f"{subject_prefix}: Daily Ingestion from Sharepoint"
-
-            body = f"""
-            <h2>Daily Ingestion - Synexis</h2>
-
-            <p><b>Batch Name:</b> Daily Ingestion - Synexis</p>
-            <p><b>Batch ID:</b> {batch_id}</p>
-            <p><b>Status:</b> {status_label}</p>
-            <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
-            <br/>
-            <p><b>{message}</b></p>
-            <br/>
-            """
-
-            event = "success" if status_label == "SUCCESS" else "failure"
-            
-
-            # -------------------- Step X: Fetch email recipients --------------------
-            execute_with_retry(
-                cursor,
-                GET_EMAIL_RECIPIENTS_SQL,
-                (event,)
-            )
-
-            rows = cursor.fetchall()
-
-            # Flatten recipients (handles multiple rows safely)
-            recipients = ";".join(
-                r[0] for r in rows if r and r[0]
-            )
-
-
-            mail = SendEmail(
-                tenant_email=None,
-                client_id=None,
-                client_secret=None,
-                recipients=recipients,
-                subject=subject,
-                body=body
-            )
-            mail.sendEmail()
-
-        except Exception:
-            logging.exception("Failed to send notification email")
-
-        # -------------------- Cleanup --------------------
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+    return func.HttpResponse(
+        json.dumps(response),
+        status_code=status_code,
+        mimetype="application/json"
+    )
