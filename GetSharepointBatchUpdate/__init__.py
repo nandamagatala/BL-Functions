@@ -170,22 +170,49 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     cursor = None
 
     try:
+
+
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
         # Step 1: Resolve latest batch_id
-        cursor.execute(GET_LATEST_BATCH_SQL)
-        row = cursor.fetchone()
+        # cursor.execute(GET_LATEST_BATCH_SQL)
+        # row = cursor.fetchone()
 
-        if not row or not row[0]:
+        # if not row or not row[0]:
+        #     return func.HttpResponse(
+        #         json.dumps({"status": "no_batches_found"}),
+        #         status_code=200,
+        #         mimetype="application/json"
+        #     )
+
+        # batch_id = row[0]
+        # logging.info(f"Resolved latest batch_id: {batch_id}")
+
+
+        # -------------------- Step 0: Resolve batch_id from request --------------------
+        batch_id = req.params.get("batch_id")
+
+        if not batch_id:
+            try:
+                req_body = req.get_json()
+                batch_id = req_body.get("batch_id")
+            except ValueError:
+                pass
+
+        if not batch_id:
             return func.HttpResponse(
-                json.dumps({"status": "no_batches_found"}),
-                status_code=200,
+                json.dumps({
+                    "status": "failed",
+                    "error": "Missing required parameter: batch_id"
+                }),
+                status_code=400,
                 mimetype="application/json"
             )
 
-        batch_id = row[0]
-        logging.info(f"Resolved latest batch_id: {batch_id}")
+        logging.info(f"Received batch_id from request: {batch_id}")
+
 
         # Step 2: Execute retry-aware merge
         execute_with_retry(
