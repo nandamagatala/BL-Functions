@@ -265,12 +265,16 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             <p><b>Batch ID:</b> {batch_id}</p>
             <p><b>Status:</b> {status_label}</p>
             <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
-
             <br/>
             <p>{message}</p>
+            <br/>
             """
 
-            event = "success" if status_label == "SUCCESS" else "failure"
+            event = (
+            SendAutomatedEmail.Event.SUCCESS.value
+            if status_label.lower() == "success"
+            else SendAutomatedEmail.Event.FAILURE.value
+            )
             
 
             # -------------------- Step X: Fetch email recipients --------------------
@@ -298,20 +302,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             )
             mail.sendEmail()
 
-        except Exception:
-            logging.exception("Failed to send notification email")
-
-
-            mail = SendEmail(
-                tenant_email=None,
-                client_id=None,
-                client_secret=None,
-                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
-                subject=subject,
-                body=body
-            )
-            mail.sendEmail()
 
         except Exception:
             logging.exception("Failed to send notification email")
-
