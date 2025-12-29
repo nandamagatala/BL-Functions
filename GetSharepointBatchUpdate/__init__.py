@@ -16,6 +16,7 @@ SYNEXYS_INGESTION_AUDIT_TABLE = f"{DB_SCHEMA}.File_Ingestion_Execution"
 CLIENT_ID_APPLICATION = os.getenv("CLIENT_ID_APPLICATION")
 CLIENT_SECRET_APPLICATION = os.getenv("CLIENT_SECRET_APPLICATION")
 TENANT_ID_APPLICATION = os.getenv("TENANT_ID_APPLICATION")
+EMAIL_DESTINATIONS =  f"{DB_SCHEMA}.destinatarios_email"
 
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
@@ -29,12 +30,13 @@ def get_gt_tz_now() -> datetime.datetime:
 
 # --------------------------- SQL ---------------------------
 
-GET_LATEST_BATCH_SQL = f"""
-SELECT batch_id
-FROM {INGEST_BATCH_TABLE}
-ORDER BY start_time DESC
-LIMIT 1
+GET_EMAIL_RECIPIENTS_SQL = """
+    SELECT recipients
+    FROM  {EMAIL_DESTINATIONS}
+    WHERE upper(trim(pipeline_name)) = 'DAILY_INGESTION_SYNEXIS'
+    AND event = ?
 """
+
 
 RETRY_AWARE_BATCH_UPDATE_SQL = f"""
 MERGE INTO {INGEST_BATCH_TABLE} b
@@ -268,11 +270,29 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             <p>{message}</p>
             """
 
+            event = "success" if status_label == "SUCCESS" else "failure"
+            
+
+            # -------------------- Step X: Fetch email recipients --------------------
+            execute_with_retry(
+                cursor,
+                GET_EMAIL_RECIPIENTS_SQL,
+                (event,)
+            )
+
+            rows = cursor.fetchall()
+
+            # Flatten recipients (handles multiple rows safely)
+            recipients = ";".join(
+                r[0] for r in rows if r and r[0]
+            )
+
+
             mail = SendEmail(
                 tenant_email=None,
                 client_id=None,
                 client_secret=None,
-                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
+                recipients=recipients,
                 subject=subject,
                 body=body
             )
