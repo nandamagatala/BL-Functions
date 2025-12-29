@@ -239,11 +239,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     finally:
-        # -------------------- Cleanup --------------------
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
 
         # -------------------- Email Notification --------------------
         try:
@@ -300,3 +295,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         except Exception:
             logging.exception("Failed to send notification email")
+
+        # -------------------- Cleanup --------------------
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
