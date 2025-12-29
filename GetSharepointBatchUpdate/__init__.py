@@ -90,78 +90,6 @@ WHEN MATCHED THEN UPDATE SET
 """
 
 
-def send_notification( job_name: str, error_type: str,
-                      table_name: str, error_message: str, record_payload: dict, df_payload=None):
-    """
-    Sends notifications using SendAutomatedEmail based on job name and error type.
-    Config is fetched dynamically from beliv_prd.synexis.notification_config.
-    """
-
-    #  ---  Send Notification (both for warning and error) ---
-    try:
-
-        send_email = SendAutomatedEmail(
-            TENANT_ID_APPLICATION,
-            CLIENT_ID_APPLICATION,
-            CLIENT_SECRET_APPLICATION,
-            table_name,
-            SendAutomatedEmail.Event.WARNING.value if error_type.lower() == "warning"
-            else SendAutomatedEmail.Event.FAILURE.value
-        )
-
-        df = self.to_dataframe(record_payload)
-
-        # Convert the DataFrame to HTML for the email body
-        body = f"""
-            <h2>{error_type.upper()} Notification</h2>
-            <p><b>Table:</b> {table_name}</p>
-            <p><b>Message:</b> {error_message}</p>
-            <p><b>Timestamp:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
-            <p><b>Invalid Records:</b></p>
-            {df.to_html(index=False)}
-            <p><b>Workflow Name:</b> wf_{table_name}</p>
-        """
-
-        section_type = (
-            SendAutomatedEmail.Section.WARNINGS.value
-            if error_type.lower() == "warning"
-            else SendAutomatedEmail.Section.ERRORS.value
-        )
-
-        send_email.addHTML(section_type, body)
-        send_email.sendEmail()
-        # self.globallog.info("[HANDLE_FAILURE] Notification sent successfully", ignore=False)
-        # Inline notification end
-    except Exception as e:
-        raise e
-        # print(f"step 40:{table_name}, {event_code}, {error_type} , {str(e)}")
-        # self.globallog.info(f"[HANDLE_FAILURE] Failed to send notification: {str(e)}", ignore=False)
-
-# --------------------------- DB Connection ---------------------------
-
-def get_db_connection():
-    return sql.connect(
-        server_hostname=os.environ["SYNEXYS_DATABRICKS_SERVER_HOSTNAME"],
-        http_path=os.environ["SYNEXYS_DATABRICKS_HTTP_PATH"],
-        access_token=os.environ["SYNEXYS_DATABRICKS_ACCESS_TOKEN"]
-    )
-
-# --------------------------- Retry Helper ---------------------------
-
-def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
-    for attempt in range(retries):
-        try:
-            cursor.execute(sql_text, params)
-            return
-        except Exception as e:
-            if attempt < retries - 1 and (
-                "DELTA_METADATA_CHANGED" in str(e)
-                or "ConcurrentAppendException" in str(e)
-            ):
-                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
-                time.sleep(wait)
-            else:
-                raise
 
 # --------------------------- HTTP Trigger ---------------------------
 
@@ -270,13 +198,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             <br/>
             """
 
-            event = (
-            SendAutomatedEmail.Event.SUCCESS.value
-            if status_label.lower() == "success"
-            else SendAutomatedEmail.Event.FAILURE.value
-            )
+            event = "success" if status_label == "SUCCESS" else "failure"
             
-
             # -------------------- Step X: Fetch email recipients --------------------
             execute_with_retry(
                 cursor,
