@@ -89,6 +89,54 @@ WHEN MATCHED THEN UPDATE SET
     b.last_updated_at = from_utc_timestamp(current_timestamp(), 'America/Guatemala')
 """
 
+
+def send_notification( job_name: str, error_type: str,
+                      table_name: str, error_message: str, record_payload: dict, df_payload=None):
+    """
+    Sends notifications using SendAutomatedEmail based on job name and error type.
+    Config is fetched dynamically from beliv_prd.synexis.notification_config.
+    """
+
+    #  ---  Send Notification (both for warning and error) ---
+    try:
+
+        send_email = SendAutomatedEmail(
+            TENANT_ID_APPLICATION,
+            CLIENT_ID_APPLICATION,
+            CLIENT_SECRET_APPLICATION,
+            table_name,
+            SendAutomatedEmail.Event.WARNING.value if error_type.lower() == "warning"
+            else SendAutomatedEmail.Event.FAILURE.value
+        )
+
+        df = self.to_dataframe(record_payload)
+
+        # Convert the DataFrame to HTML for the email body
+        body = f"""
+            <h2>{error_type.upper()} Notification</h2>
+            <p><b>Table:</b> {table_name}</p>
+            <p><b>Message:</b> {error_message}</p>
+            <p><b>Timestamp:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
+            <p><b>Invalid Records:</b></p>
+            {df.to_html(index=False)}
+            <p><b>Workflow Name:</b> wf_{table_name}</p>
+        """
+
+        section_type = (
+            SendAutomatedEmail.Section.WARNINGS.value
+            if error_type.lower() == "warning"
+            else SendAutomatedEmail.Section.ERRORS.value
+        )
+
+        send_email.addHTML(section_type, body)
+        send_email.sendEmail()
+        # self.globallog.info("[HANDLE_FAILURE] Notification sent successfully", ignore=False)
+        # Inline notification end
+    except Exception as e:
+        raise e
+        # print(f"step 40:{table_name}, {event_code}, {error_type} , {str(e)}")
+        # self.globallog.info(f"[HANDLE_FAILURE] Failed to send notification: {str(e)}", ignore=False)
+
 # --------------------------- DB Connection ---------------------------
 
 def get_db_connection():
@@ -114,7 +162,6 @@ def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
                 time.sleep(wait)
             else:
                 raise
-
 
 # --------------------------- HTTP Trigger ---------------------------
 
@@ -219,12 +266,13 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             <p><b>Status:</b> {status_label}</p>
             <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
             <br/>
-            <p>{message}</p>
+            <p><b>{message}</b></p>
             <br/>
             """
 
             event = "success" if status_label == "SUCCESS" else "failure"
             
+
             # -------------------- Step X: Fetch email recipients --------------------
             execute_with_retry(
                 cursor,
@@ -249,7 +297,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 body=body
             )
             mail.sendEmail()
-
 
         except Exception:
             logging.exception("Failed to send notification email")
