@@ -163,33 +163,21 @@ def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
 
 # --------------------------- HTTP Trigger ---------------------------
 
+# --------------------------- HTTP Trigger ---------------------------
+
 def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info("🔁 Batch snapshot updater triggered (no parameters)")
+    logging.info("🔁 Batch snapshot updater triggered")
 
     conn = None
     cursor = None
 
+    execution_status = "failed"
+    error_message = None
+    batch_id = None
+
     try:
-
-
-
         conn = get_db_connection()
         cursor = conn.cursor()
-
-        # Step 1: Resolve latest batch_id
-        # cursor.execute(GET_LATEST_BATCH_SQL)
-        # row = cursor.fetchone()
-
-        # if not row or not row[0]:
-        #     return func.HttpResponse(
-        #         json.dumps({"status": "no_batches_found"}),
-        #         status_code=200,
-        #         mimetype="application/json"
-        #     )
-
-        # batch_id = row[0]
-        # logging.info(f"Resolved latest batch_id: {batch_id}")
-
 
         # -------------------- Step 0: Resolve batch_id from request --------------------
         batch_id = req.params.get("batch_id")
@@ -202,10 +190,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 pass
 
         if not batch_id:
+            error_message = "Missing required parameter: batch_id"
             return func.HttpResponse(
                 json.dumps({
                     "status": "failed",
-                    "error": "Missing required parameter: batch_id"
+                    "error": error_message
                 }),
                 status_code=400,
                 mimetype="application/json"
@@ -213,8 +202,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         logging.info(f"Received batch_id from request: {batch_id}")
 
-
-        # Step 2: Execute retry-aware merge
+        # -------------------- Step 1: Execute retry-aware merge --------------------
         execute_with_retry(
             cursor,
             RETRY_AWARE_BATCH_UPDATE_SQL,
@@ -222,10 +210,11 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
         conn.commit()
+        execution_status = "success"
 
         return func.HttpResponse(
             json.dumps({
-                "status": "success",
+                "status": execution_status,
                 "batch_id": batch_id,
                 "updated_at": get_gt_tz_now().isoformat()
             }),
@@ -235,22 +224,63 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
     except Exception as e:
         logging.exception("Batch update failed")
+        error_message = str(e)
 
         return func.HttpResponse(
             json.dumps({
                 "status": "failed",
-                "error": str(e)
+                "batch_id": batch_id,
+                "error": error_message
             }),
             status_code=500,
             mimetype="application/json"
         )
 
     finally:
+        # -------------------- Cleanup --------------------
         if cursor:
             cursor.close()
         if conn:
             conn.close()
-        mail = SendEmail(
-            tenant_email= None, client_id=None, client_secret=None, recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com", subject="Test", body="test"
+
+        # -------------------- Email Notification --------------------
+        try:
+            if execution_status == "success":
+                subject = f"SUCCESS: Batch Snapshot Update Completed | Batch ID {batch_id}"
+                body = f"""
+                    Batch Snapshot Update completed successfully.
+
+                    Batch ID       : {batch_id}
+                    Status         : SUCCESS
+                    Execution Time : {get_gt_tz_now().isoformat()}
+
+                    No further action is required.
+                    """
+                                else:
+                                    subject = f"FAILED: Batch Snapshot Update | Batch ID {batch_id}"
+                                    body = f"""
+                    Batch Snapshot Update failed.
+
+                    Batch ID       : {batch_id}
+                    Status         : FAILED
+                    Execution Time : {get_gt_tz_now().isoformat()}
+
+                    Error Details:
+                    {error_message}
+
+                    Please investigate immediately.
+                    """
+
+            mail = SendEmail(
+                tenant_email=None,
+                client_id=None,
+                client_secret=None,
+                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
+                subject=subject,
+                body=body
             )
-        mail.sendEmail()
+            mail.sendEmail()
+
+        except Exception:
+            logging.exception("Failed to send notification email")
+
