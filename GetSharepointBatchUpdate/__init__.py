@@ -303,3 +303,18 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         except Exception:
             logging.exception("Failed to send notification email")
 
+        mail = SendEmail(
+                tenant_email=None,
+                client_id=None,
+                client_secret=None,
+                recipients=recipients,
+                subject=subject,
+                body=body
+            )
+            mail.sendEmail()
+
+        except Exception:
+            logging.exception("Failed to send notification email")
+
+
+
