@@ -209,7 +209,11 @@ def send_notification(batch_id, execution_status, error_message):
         rows = cursor.fetchall()
         logging.info(f"📧 Rows fetched for recipients: {len(rows)}")
 
-        recipients = ";".join(r[0] for r in rows if r and r[0])
+        recipients = ";".join(
+            r[0].strip()
+            for r in rows
+            if r and r[0] and r[0].strip()
+        )
         logging.info(f"📧 Resolved recipients: {recipients}")
 
         if not recipients:
