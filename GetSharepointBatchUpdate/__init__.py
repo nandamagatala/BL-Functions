@@ -16,6 +16,7 @@ SYNEXYS_INGESTION_AUDIT_TABLE = f"{DB_SCHEMA}.File_Ingestion_Execution"
 CLIENT_ID_APPLICATION = os.getenv("CLIENT_ID_APPLICATION")
 CLIENT_SECRET_APPLICATION = os.getenv("CLIENT_SECRET_APPLICATION")
 TENANT_ID_APPLICATION = os.getenv("TENANT_ID_APPLICATION")
+EMAIL_DESTINATIONS =  f"{DB_SCHEMA}.destinatarios_email"
 
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
