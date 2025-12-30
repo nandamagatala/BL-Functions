@@ -235,7 +235,7 @@ def send_notification(batch_id, execution_status, error_message):
             tenant_email=TENANT_ID_APPLICATION,
             client_id=CLIENT_ID_APPLICATION,
             client_secret=CLIENT_SECRET_APPLICATION,
-            recipients=";kinaxis_consultor1@be-liv-externos.com;",
+            recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
             subject=subject,
             body=body
         )
