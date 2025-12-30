@@ -294,7 +294,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 tenant_email=None,
                 client_id=None,
                 client_secret=None,
-                recipients=recipients,
+                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
                 subject=subject,
                 body=body
             )
@@ -302,19 +302,5 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
         except Exception:
             logging.exception("Failed to send notification email")
-
-            mail = SendEmail(
-                tenant_email=None,
-                client_id=None,
-                client_secret=None,
-                recipients=recipients,
-                subject=subject,
-                body=body
-            )
-            mail.sendEmail()
-
-        except Exception:
-            logging.exception("Failed to send notification email")
-
 
 
