@@ -157,6 +157,9 @@ def execute_batch_update(batch_id: str):
             conn.close()
 
 def send_notification(batch_id, execution_status, error_message):
+    logging.info("📧 Entered send_notification()")
+    logging.info(f"   batch_id={batch_id}, execution_status={execution_status}")
+
     status_label = execution_status.upper()
     subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
 
@@ -180,41 +183,71 @@ def send_notification(batch_id, execution_status, error_message):
     """
 
     event = "success" if execution_status == "success" else "failure"
+    logging.info(f"📧 Notification event resolved as: {event}")
 
     # -------------------- Fetch recipients --------------------
     conn = None
     cursor = None
+    recipients = None
 
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor()
+        logging.info("📧 Fetching email recipients from DB")
 
+        conn = get_db_connection()
+        logging.info("📧 DB connection established for email recipients")
+
+        cursor = conn.cursor()
+        logging.info("📧 DB cursor created")
+
+        logging.info(f"📧 Executing recipient query for event={event}")
         execute_with_retry(
             cursor,
             GET_EMAIL_RECIPIENTS_SQL,
             (event,)
         )
 
-        recipients = ";".join(
-            r[0] for r in cursor.fetchall() if r and r[0]
-        )
+        rows = cursor.fetchall()
+        logging.info(f"📧 Rows fetched for recipients: {len(rows)}")
+
+        recipients = ";".join(r[0] for r in rows if r and r[0])
+        logging.info(f"📧 Resolved recipients: {recipients}")
+
+        if not recipients:
+            logging.warning("⚠️ Recipient list is EMPTY")
+
+    except Exception as e:
+        logging.exception("❌ Failed while fetching email recipients")
+        raise
 
     finally:
         if cursor:
             cursor.close()
+            logging.info("📧 Recipient cursor closed")
         if conn:
             conn.close()
+            logging.info("📧 Recipient DB connection closed")
 
     # -------------------- Send email --------------------
-    mail = SendEmail(
-        tenant_email=None,
-        client_id=None,
-        client_secret=None,
-        recipients=recipients,
-        subject=subject,
-        body=body
-    )
-    mail.sendEmail()
+    try:
+        logging.info("📧 Initializing SendEmail object")
+
+        mail = SendEmail(
+            tenant_email=None,
+            client_id=None,
+            client_secret=None,
+            recipients=recipients,
+            subject=subject,
+            body=body
+        )
+
+        logging.info("📧 Calling sendEmail()")
+        mail.sendEmail()
+        logging.info("✅ Email sent successfully")
+
+    except Exception:
+        logging.exception("❌ sendEmail() failed")
+        raise
+
 
 
 # --------------------------- HTTP Trigger ---------------------------
@@ -227,13 +260,15 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     batch_id = None
 
     try:
-        # -------------------- Step 0: Resolve batch_id --------------------
+        logging.info("🔁 Resolving batch_id from request")
         batch_id = resolve_batch_id(req)
+        logging.info(f"🔁 batch_id resolved: {batch_id}")
 
-        # -------------------- Step 1: Execute batch update --------------------
+        logging.info("🔁 Executing batch update")
         execute_batch_update(batch_id)
 
         execution_status = "success"
+        logging.info("✅ Batch update completed successfully")
 
         response = {
             "status": execution_status,
@@ -243,7 +278,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         status_code = 200
 
     except Exception as e:
-        logging.exception("Batch update failed")
+        logging.exception("❌ Batch update failed")
         error_message = str(e)
 
         response = {
@@ -253,15 +288,19 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         }
         status_code = 500
 
-    # -------------------- Step 2: Send notification (ALWAYS) --------------------
+    # -------------------- Notification --------------------
+    logging.info("📧 Triggering notification flow")
+
     try:
         send_notification(
             batch_id=batch_id,
             execution_status=execution_status,
             error_message=error_message
         )
+        logging.info("📧 Notification flow completed")
+
     except Exception:
-        logging.exception("Failed to send notification email")
+        logging.exception("❌ Failed to send notification email")
 
     return func.HttpResponse(
         json.dumps(response),
