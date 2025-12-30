@@ -29,12 +29,14 @@ def get_gt_tz_now() -> datetime.datetime:
 
 # --------------------------- SQL ---------------------------
 
-GET_LATEST_BATCH_SQL = f"""
-SELECT batch_id
-FROM {INGEST_BATCH_TABLE}
-ORDER BY start_time DESC
-LIMIT 1
+
+GET_EMAIL_RECIPIENTS_SQL = f"""
+SELECT recipients
+FROM {EMAIL_DESTINATIONS}
+WHERE upper(trim(pipeline_name)) = 'DAILY_INGESTION_SYNEXIS'
+  AND event = ?
 """
+
 
 RETRY_AWARE_BATCH_UPDATE_SQL = f"""
 MERGE INTO {INGEST_BATCH_TABLE} b
@@ -209,6 +211,25 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             (batch_id,)
         )
 
+        execution_status = "success"
+
+        event = "success" if execution_status == "success" else "failure"
+
+        execute_with_retry(
+            cursor,
+            GET_EMAIL_RECIPIENTS_SQL,
+            (event,)
+        )
+
+        rows = cursor.fetchall()
+        logging.info(f"📧 Rows fetched for recipients: {len(rows)}")
+
+        recipients = ";".join(r[0] for r in rows if r and r[0])
+        logging.info(f"📧 Resolved recipients: {recipients}")
+
+        if not recipients:
+            logging.warning("⚠️ Recipient list is EMPTY")
+
         conn.commit()
         execution_status = "success"
 
@@ -272,21 +293,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 tenant_email=None,
                 client_id=None,
                 client_secret=None,
-                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
-                subject=subject,
-                body=body
-            )
-            mail.sendEmail()
-
-        except Exception:
-            logging.exception("Failed to send notification email")
-
-
-            mail = SendEmail(
-                tenant_email=None,
-                client_id=None,
-                client_secret=None,
-                recipients="kinaxis_consultor1@be-liv-externos.com;kinaxis_consultor1@be-liv-externos.com",
+                recipients=recipients,
                 subject=subject,
                 body=body
             )
