@@ -232,9 +232,9 @@ def send_notification(batch_id, execution_status, error_message):
         logging.info("📧 Initializing SendEmail object")
 
         mail = SendEmail(
-            tenant_email=None,
-            client_id=None,
-            client_secret=None,
+            tenant_email=TENANT_ID_APPLICATION,
+            client_id=CLIENT_ID_APPLICATION,
+            client_secret=CLIENT_SECRET_APPLICATION,
             recipients=recipients,
             subject=subject,
             body=body
