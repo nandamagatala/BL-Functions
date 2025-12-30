@@ -3,7 +3,8 @@ import os
 import logging
 import json
 import requests
-from datetime import datetime
+import datetime
+from zoneinfo import ZoneInfo
 from typing import List, Dict, Any, Optional
 from enum import Enum
 import databricks.sql as sql
@@ -21,7 +22,18 @@ BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
-SYNEXYS_JOB_RUN_HTTP_PATH = '/api/2.1/jobs/runs/get'
+SYNEXYS_JOB_RUN_HTTP_PATH = os.environ.get("SYNEXYS_JOB_RUN_HTTP_PATH")
+
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
 
 
 class WorkflowStatus(Enum):
@@ -41,7 +53,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # 🔍 LOG: Request initialization
         logging.info("=" * 80)
         logging.info("🚀 WORKFLOW MONITOR - REQUEST STARTED")
-        logging.info(f"📅 Request timestamp: {datetime.now().isoformat()}")
+        logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🌐 Environment: {ENVIRONMENT}")
         
         req_body = req.get_json()
@@ -213,7 +225,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                     'is_complete': True,
                     'success': False,
                     'error': 'Missing databricks_run_id',
-                    'last_checked': datetime.now().isoformat()
+                    'last_checked': get_gt_tz_now().isoformat()
                 })
                 failed_count += 1
                 continue
@@ -232,7 +244,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                     'is_complete': True,
                     'success': False,
                     'error': f'Invalid databricks_run_id: {databricks_run_id}',
-                    'last_checked': datetime.now().isoformat()
+                    'last_checked': get_gt_tz_now().isoformat()
                 })
                 failed_count += 1
                 continue
@@ -270,7 +282,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                     'status': status_result['status'],
                     'is_complete': status_result['is_complete'],
                     'success': status_result.get('success', False),
-                    'last_checked': datetime.now().isoformat()
+                    'last_checked': get_gt_tz_now().isoformat()
                 }
 
                 # Add error information if available
@@ -310,7 +322,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                     'is_complete': True,
                     'success': False,
                     'error': str(e),
-                    'last_checked': datetime.now().isoformat()
+                    'last_checked': get_gt_tz_now().isoformat()
                 })
                 failed_count += 1
 
@@ -348,7 +360,7 @@ def monitor_batch_workflows(req_body: dict) -> func.HttpResponse:
                 "failed_count": failed_count,
                 "running_count": running_count,
                 "success_rate": completed_count / len(running_workflows) if running_workflows else 0,
-                "monitoring_timestamp": datetime.now().isoformat()
+                "monitoring_timestamp": get_gt_tz_now().isoformat()
             },
             "workflow_statuses": workflow_statuses,
             "next_action": "proceed_to_next_layer" if layer_complete else "continue_monitoring"
@@ -498,7 +510,7 @@ def monitor_single_workflow_endpoint(req_body: dict) -> func.HttpResponse:
                 "databricks_run_id": databricks_run_id,
                 "batch_execution_id": batch_execution_id,
                 "workflow_status": status_result,
-                "monitoring_timestamp": datetime.now().isoformat()
+                "monitoring_timestamp": get_gt_tz_now().isoformat()
             }),
             status_code=200,
             headers={"Content-Type": "application/json"}
@@ -770,7 +782,7 @@ def check_single_workflow_status(
 
         # Handle completed workflows
         if is_complete:
-            end_time = datetime.now()
+            end_time = get_gt_tz_now()
             
             if is_success:
                 logging.info(f"✅ Workflow completed successfully")
@@ -970,7 +982,7 @@ def update_batch_monitoring_status(
         
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                cursor.execute(query, (datetime.now(), batch_execution_id))
+                cursor.execute(query, (get_gt_tz_now(), batch_execution_id))
                 conn.commit()
                 
         logging.info(f"   ✅ Batch status updated successfully")
@@ -1011,7 +1023,7 @@ def update_workflow_status(
                     status,
                     end_time,
                     error_message,
-                    datetime.now(),
+                    get_gt_tz_now(),
                     workflow_execution_id  # 🔧 FIXED: Use UUID for database query
                 ))
                 conn.commit()
@@ -1026,7 +1038,7 @@ def update_workflow_status(
 def update_last_successful_run(workflow_name: str) -> None:
     """Update last successful run with logging"""
     try:
-        logging.info(f"✅ Workflow {workflow_name} last successful run: {datetime.now()}")
+        logging.info(f"✅ Workflow {workflow_name} last successful run: {get_gt_tz_now()}")
     except Exception as e:
         logging.error(f"❌ Failed to update last successful run for {workflow_name}: {str(e)}")
 

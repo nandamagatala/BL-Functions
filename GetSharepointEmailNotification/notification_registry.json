@@ -1,9 +1,0 @@
-{
-  "job": "gold_part_master",
-  "recipients": {
-    "error": ["kinaxis_consultor1@be-liv-externos.com"],
-    "warning": ["kinaxis_consultor1@be-liv-externos.com"],
-    "success": ["kinaxis_consultor1@be-liv-externos.com"]
-  },
-  "on_call_rotation": []
-}
