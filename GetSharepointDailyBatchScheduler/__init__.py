@@ -35,15 +35,15 @@ class DailyBatchSchedulerError(Exception):
 
 
 def main(
-    timer: func.TimerRequest,
-    frequency: str = FREQUENCY
+    timer: func.TimerRequest
 ) -> None:
     """
     Timer-triggered Azure Function for batch scheduling
     Reusable for DAILY / WEEKLY / MONTHLY
     """
+
     request_start_time = time.time()
-    freq = frequency.upper()
+    freq = FREQUENCY.upper()
 
     # Check if timer is past due
     utc_timestamp = datetime.now(timezone.utc).replace(tzinfo=timezone.utc).isoformat()
