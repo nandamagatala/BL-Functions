@@ -116,14 +116,12 @@ def main(
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
 
-        send_notification()
-
     except Exception as e:
         processing_time = time.time() - request_start_time
         logging.error(f"❌ {freq} BATCH SCHEDULER ERROR: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Processing time: {processing_time:.3f}s")
-
+        send_notification("failure", "Batch has Failed")
         raise e
 
 
@@ -448,7 +446,7 @@ def send_notification( execution_status, message):
         execute_with_retry(
             cursor,
             GET_EMAIL_RECIPIENTS_SQL,
-            (batch_id,event)
+            (batch_id.upper(),event)
         )
 
         rows = cursor.fetchall()
