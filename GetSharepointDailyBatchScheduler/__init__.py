@@ -8,6 +8,8 @@ import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 import databricks.sql as sql
+from .sendemail import SendEmail
+
 
 # Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "qa").lower()
@@ -21,6 +23,12 @@ SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_H
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 
+CLIENT_ID_APPLICATION = os.getenv("CLIENT_ID_APPLICATION")
+CLIENT_SECRET_APPLICATION = os.getenv("CLIENT_SECRET_APPLICATION")
+TENANT_ID_APPLICATION = os.getenv("TENANT_ID_APPLICATION")
+EMAIL_DESTINATIONS =  f"{DB_SCHEMA}.destinatarios_email"
+
+
 LOGIC_APP_URL = os.environ.get("LOGIC_APP_URL")
 LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 
@@ -32,6 +40,21 @@ BATCH_NAME_PATTERN = "%DATABRICKS%"
 class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
     pass
+
+class BatchExecutionContext:
+    current_batch: Optional[Dict] = None
+
+
+# ✅ ONE shared instance for the module
+batch_context = BatchExecutionContext()
+
+
+GET_EMAIL_RECIPIENTS_SQL = f"""
+SELECT recipients
+FROM {EMAIL_DESTINATIONS}
+WHERE upper(trim(pipeline_name)) = ?
+  AND event = ?
+"""
 
 
 def main(
@@ -69,11 +92,15 @@ def main(
             logging.info(f"   📊 Batch triggered: {triggered_batch.get('success', False)}")
             logging.info(f"   🆔 Batch ID: {triggered_batch.get('batch_id', 'N/A')}")
             logging.info(f"   🏷️  Batch Name: {triggered_batch.get('batch_name', 'N/A')}")
+            send_notification("success", "Batch Completed Successfully")
         else:
             logging.info(f"📭 No {freq.lower()} batches were due for execution")
+            send_notification("failure", "Batch has not Triggered")
 
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
+
+        send_notification()
 
     except Exception as e:
         processing_time = time.time() - request_start_time
@@ -208,6 +235,8 @@ def get_next_due_batch(
                     'job_order': row[7],
                     'active_flag': row[8]
                 }
+
+                batch_context.current_batch=batch_config
 
                 logging.info(f"🎯 Selected {freq} batch: {batch_config['batch_id']} ({batch_config['batch_name']})")
 
@@ -349,6 +378,99 @@ def trigger_logic_app_for_batch(
             'scheduler_type': scheduler_name,
             'execution_mode': 'single_batch'
         }
+
+
+def send_notification( execution_status, message):
+    logging.info("📧 Entered send_notification()")
+    status_label = execution_status.upper()
+
+    if not batch_context.current_batch:
+        raise RuntimeError("current_batch is not set in BatchExecutionContext")
+
+    batch_id = batch_context.current_batch.get("batch_id")
+    batch_name = batch_context.current_batch.get("batch_name")
+
+    event = "success" if execution_status == "success" else "failure"
+    logging.info(f"📧 Notification event resolved as: {event}")
+
+    if not batch_id:
+        raise RuntimeError("batch_id not found in current_batch")
+
+    subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
+
+    subject = f"{subject_prefix}: {batch_name}"
+
+    body = f"""
+    <h2>{batch_name}</h2>
+
+    <p><b>Batch Name:</b> {batch_name}</p>
+    <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Status:</b> {status_label}</p>
+    <p><b>Execution Time:</b> {get_gt_tz_now().isoformat()}</p>
+    <br/>
+    <p><b>Message:</b> {message}</p>
+    """
+
+    # -------------------- Fetch recipients --------------------
+    conn = None
+    cursor = None
+    recipients = None
+
+    try:
+        logging.info("📧 Fetching email recipients from DB")
+
+        conn = get_db_connection()
+        logging.info("📧 DB connection established for email recipients")
+
+        cursor = conn.cursor()
+        logging.info("📧 DB cursor created")
+
+
+
+        logging.info(f"📧 Executing recipient query for event={event}")
+        execute_with_retry(
+            cursor,
+            GET_EMAIL_RECIPIENTS_SQL,
+            (batch_id,event)
+        )
+
+        rows = cursor.fetchall()
+        logging.info(f"📧 Rows fetched for recipients: {len(rows)}")
+
+        recipients = ";".join(
+            r[0].strip()
+            for r in rows
+            if r and r[0] and r[0].strip()
+        )
+        logging.info(f"📧 Resolved recipients: {recipients}")
+
+        if not recipients:
+            logging.warning("⚠️ Recipient list is EMPTY")
+
+    except Exception as e:
+        logging.exception("❌ Failed while fetching email recipients")
+        raise
+
+    # -------------------- Send email --------------------
+    try:
+        logging.info("📧 Initializing SendEmail object")
+
+        mail = SendEmail(
+            tenant_email=TENANT_ID_APPLICATION,
+            client_id=CLIENT_ID_APPLICATION,
+            client_secret=CLIENT_SECRET_APPLICATION,
+            recipients=recipients,
+            subject=subject,
+            body=body
+        )
+
+        logging.info("📧 Calling sendEmail()")
+        mail.sendEmail()
+        logging.info("✅ Email sent successfully")
+
+    except Exception:
+        logging.exception("❌ sendEmail() failed")
+        raise
 
 
 
