@@ -8,6 +8,7 @@ import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 import databricks.sql as sql
+from zoneinfo import ZoneInfo
 from .sendemail import SendEmail
 
 
@@ -55,6 +56,15 @@ FROM {EMAIL_DESTINATIONS}
 WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 
 def main(
