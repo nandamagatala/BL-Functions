@@ -1,8 +1,9 @@
 import msal
 import requests
 import json
-from azure.keyvault.secrets import SecretClient
-from azure.identity import ClientSecretCredential
+# from azure.keyvault.secrets import SecretClient
+# from azure.identity import ClientSecretCredential
+
 
 class SendEmail:
 
@@ -13,14 +14,22 @@ class SendEmail:
         self.header_token = None
         self.endpoint = None
 
-        key_vault_url = "https://kvbelivdataprod.vault.azure.net"
-        credential = ClientSecretCredential(tenant_email, client_id, client_secret, additionally_allowed_tenants=["*"])
-        secret_client = SecretClient(vault_url=key_vault_url, credential=credential)
-        
-        self.tenant_email = secret_client.get_secret("TENANT-ID-APPLICATION-EMAIL").value
-        self.email_client_id = secret_client.get_secret("CLIENT-ID-APPLICATION-EMAIL").value
-        self.email_client_secret = secret_client.get_secret("CLIENT-SECRET-APPLICATION-EMAIL").value
-        self.email_account = secret_client.get_secret("ANALYTICS-EMAIL-EMAIL").value
+        # key_vault_url = "https://kvbelivdataprod.vault.azure.net"
+        # credential = ClientSecretCredential(tenant_email, client_id, client_secret, additionally_allowed_tenants=["*"])
+        # secret_client = SecretClient(vault_url=key_vault_url, credential=credential)
+        #
+        # self.tenant_email = secret_client.get_secret("TENANT-ID-APPLICATION-EMAIL").value
+        # self.email_client_id = secret_client.get_secret("CLIENT-ID-APPLICATION-EMAIL").value
+        # self.email_client_secret = secret_client.get_secret("CLIENT-SECRET-APPLICATION-EMAIL").value
+        # self.email_account = secret_client.get_secret("ANALYTICS-EMAIL-EMAIL").value
+
+        # Secrets de Azure necesarios para el envío de correos
+        self.tenant_email = "e9193073-ba8b-4e38-8647-ba6687270821"
+        self.email_client_id = "d93ad5a8-1265-48e7-b876-2fde1daddb4b    "
+        self.email_client_secret = "u2U8Q~U8eooqNi7hw8cPbEeiTvQZs9LPom_eDcm1"
+        self.email_account = "analytics@be-liv.com"
+
+        self.auth()
 
     def auth(self):
         authority = f"https://login.microsoftonline.com/{self.tenant_email}"
@@ -55,12 +64,12 @@ class SendEmail:
             comma = ','
         recipients += ']'
         print(recipients)
-        payload = { 'Message': { 'Subject': self.subject,
-                'Body': { 'ContentType': 'HTML', 'Content': self.body},
-                'ToRecipients': json.loads(recipients)},
-                'SaveToSentItems': 'false'
-                }
-        r = requests.post(self.endpoint,headers=self.header_token, json=payload)
+        payload = {'Message': {'Subject': self.subject,
+                               'Body': {'ContentType': 'HTML', 'Content': self.body},
+                               'ToRecipients': json.loads(recipients)},
+                   'SaveToSentItems': 'false'
+                   }
+        r = requests.post(self.endpoint, headers=self.header_token, json=payload)
         if r.ok:
             print('Sent email successfully')
         else:
