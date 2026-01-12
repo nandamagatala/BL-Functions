@@ -8,7 +8,6 @@ import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 import databricks.sql as sql
-from zoneinfo import ZoneInfo
 from .sendemail import SendEmail
 
 
@@ -56,15 +55,6 @@ FROM {EMAIL_DESTINATIONS}
 WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
-
-
-# --------------------------- Time Utilities ---------------------------
-def get_gt_tz_now() -> datetime.datetime:
-    """
-    Returns current datetime in Guatemala timezone (tz removed for DB safety)
-    """
-    GT_TZ = ZoneInfo("America/Guatemala")
-    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 
 def main(
@@ -188,26 +178,6 @@ def get_next_due_batch(
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
 
-                # 1️⃣ CHECK IF ANY BATCH OF GIVEN FREQUENCY IS CURRENTLY RUNNING
-                running_query = f"""
-                    SELECT 1
-                    FROM {BATCH_EXECUTION_LOG} bel
-                    JOIN {BATCH_CONFIG_TABLE} bc
-                        ON bel.batch_name = bc.batch_name
-                    WHERE bel.status = 'Running'
-                    AND bc.active_flag = true
-                    AND UPPER(bc.frequency) = '{freq}'
-                    AND UPPER(bc.batch_name) LIKE '{batch_name_pattern}'
-                    LIMIT 1
-                """
-
-                cursor.execute(running_query)
-                running = cursor.fetchone()
-
-                if running:
-                    logging.info(f"🚫 {freq} batch already running — skipping execution.")
-                    return None
-
                 # 2️⃣ NO BATCH IS RUNNING → FETCH NEXT DUE BATCH
                 next_batch_query = f"""
                     SELECT 
@@ -249,6 +219,27 @@ def get_next_due_batch(
                 batch_context.current_batch=batch_config
 
                 logging.info(f"🎯 Selected {freq} batch: {batch_config['batch_id']} ({batch_config['batch_name']})")
+
+                # 1️⃣ CHECK IF ANY BATCH OF GIVEN FREQUENCY IS CURRENTLY RUNNING
+                running_query = f"""
+                    SELECT 1
+                    FROM {BATCH_EXECUTION_LOG} bel
+                    JOIN {BATCH_CONFIG_TABLE} bc
+                        ON bel.batch_name = bc.batch_name
+                    WHERE bel.status = 'Running'
+                    AND bc.active_flag = true
+                    AND UPPER(bc.frequency) = '{freq}'
+                    AND UPPER(bc.batch_name) LIKE '{batch_name_pattern}'
+                    LIMIT 1
+                """
+
+                cursor.execute(running_query)
+                running = cursor.fetchone()
+
+                if running:
+                    logging.info(f"🚫 {freq} batch already running — skipping execution.")
+                    return None
+
 
                 return batch_config
 
