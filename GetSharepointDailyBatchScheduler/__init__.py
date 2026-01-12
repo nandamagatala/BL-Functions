@@ -56,6 +56,22 @@ WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
 
+# --------------------------- Retry Helper ---------------------------
+
+def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
+    for attempt in range(retries):
+        try:
+            cursor.execute(sql_text, params)
+            return
+        except Exception as e:
+            if attempt < retries - 1 and (
+                "DELTA_METADATA_CHANGED" in str(e)
+                or "ConcurrentAppendException" in str(e)
+            ):
+                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
 
 def main(
     timer: func.TimerRequest
@@ -407,7 +423,7 @@ def send_notification( execution_status, message):
     <p><b>Batch Name:</b> {batch_name}</p>
     <p><b>Batch ID:</b> {batch_id}</p>
     <p><b>Status:</b> {status_label}</p>
-    <p><b>Execution Time:</b> Execution Time</p>
+    <p><b>Execution Time:</b> Execution Time </p>
     <br/>
     <p><b>Message:</b> {message}</p>
     """
