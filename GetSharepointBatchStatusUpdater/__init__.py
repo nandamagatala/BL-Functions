@@ -7,6 +7,7 @@ import databricks.sql as sql
 import traceback
 import time
 import os
+from .sendemail import SendEmail
 
 
 # --------------------------- Time Utilities ---------------------------
@@ -16,7 +17,7 @@ def get_gt_tz_now() -> datetime.datetime:
     """
     GT_TZ = ZoneInfo("America/Guatemala")
     return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
-	
+
 
 # Constants
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
@@ -36,17 +37,17 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     FIXED: All database operations now use only existing columns
     """
     request_start_time = time.time()
-    
+
     try:
         req_body = req.get_json()
         action = req_body.get('action')
-        
+
         logging.info("=" * 80)
         logging.info("🔄 BATCH STATUS UPDATER - REQUEST STARTED")
         logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
         logging.info(f"📋 Request body preview:")
-        
+
         # Log request body with size limits to avoid huge logs
         for key, value in req_body.items():
             value_type = type(value).__name__
@@ -55,7 +56,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             else:
                 value_preview = str(value)[:100] + "..." if len(str(value)) > 100 else str(value)
             logging.info(f"   📌 {key} ({value_type}): {value_preview}")
-        
+
         if action == 'update_layer_results':
             logging.info("🔧 Processing update_layer_results action")
             return update_layer_results(req_body)
@@ -113,13 +114,14 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info("🏁 BATCH STATUS UPDATER - REQUEST COMPLETED")
         logging.info("=" * 80)
 
+
 def update_layer_results(req_body: dict) -> func.HttpResponse:
     """
     ENHANCED: Update layer-specific results with proper database schema handling
     This function is called by Logic App after monitoring each layer
     """
     operation_start_time = time.time()
-    
+
     try:
         # Extract and validate required parameters
         batch_execution_id = req_body.get('batch_execution_id')
@@ -127,14 +129,14 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
         layer_index = req_body.get('layer_index', 0)
         monitoring_summary = req_body.get('monitoring_summary', {})
         workflow_statuses = req_body.get('workflow_statuses', [])
-        
+
         logging.info("📊 UPDATING LAYER RESULTS")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   🏷️  Layer: {layer}")
         logging.info(f"   🔢 Layer Index: {layer_index}")
         logging.info(f"   📈 Monitoring Summary: {monitoring_summary}")
         logging.info(f"   📋 Workflow Statuses Count: {len(workflow_statuses)}")
-        
+
         if not batch_execution_id:
             logging.error("❌ Missing required parameter: batch_execution_id")
             return func.HttpResponse(
@@ -166,16 +168,16 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
         workflow_updates = []
         successful_updates = 0
         failed_updates = 0
-        
+
         for i, workflow_status in enumerate(workflow_statuses, 1):
             workflow_name = workflow_status.get('workflow_name', 'Unknown')
             workflow_execution_id = workflow_status.get('workflow_execution_id')
-            
+
             logging.info(f"   📝 Processing workflow {i}/{len(workflow_statuses)}: {workflow_name}")
             logging.info(f"      🆔 Workflow Execution ID: {workflow_execution_id}")
             logging.info(f"      📊 Status: {workflow_status.get('status')}")
             logging.info(f"      🏁 Is Complete: {workflow_status.get('is_complete')}")
-            
+
             if workflow_status.get('is_complete', False):
                 try:
                     # Use workflow_execution_id for database operations
@@ -193,7 +195,7 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
                     })
                     successful_updates += 1
                     logging.info(f"      ✅ Successfully updated workflow status")
-                    
+
                 except Exception as e:
                     error_msg = f"Failed to update workflow {workflow_name}: {str(e)}"
                     logging.error(f"      ❌ {error_msg}")
@@ -210,7 +212,7 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
 
         # Enhanced response with comprehensive metadata
         operation_time = time.time() - operation_start_time
-        
+
         response_data = {
             "status": "completed",
             "action": "update_layer_results",
@@ -246,7 +248,7 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
         logging.error(f"❌ Error updating layer results: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Operation processing time: {operation_time:.3f}s")
-        
+
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
@@ -260,13 +262,14 @@ def update_layer_results(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+
 def finalize_batch(req_body: dict) -> func.HttpResponse:
     """
     FIXED: Finalize batch execution with proper database schema compatibility
     This function is called by Logic App at the end of batch processing
     """
     operation_start_time = time.time()
-    
+
     try:
         # Extract and validate parameters
         batch_execution_id = req_body.get('batch_execution_id')
@@ -275,13 +278,13 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         failed_layer = req_body.get('failed_layer')  # We'll include this in error_message instead
         completion_time = req_body.get('completion_time')
         failure_time = req_body.get('failure_time')
-        
+
         logging.info("🏁 FINALIZING BATCH EXECUTION")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   ✅ Batch Success: {batch_success}")
         logging.info(f"   🏷️  Failed Layer: {failed_layer}")
         logging.info(f"   💬 Error Message: {error_message}")
-        
+
         if not batch_execution_id:
             logging.error("❌ Missing required parameter: batch_execution_id")
             return func.HttpResponse(
@@ -300,14 +303,14 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         # Get comprehensive final batch statistics
         logging.info("📊 Retrieving final batch statistics")
         batch_stats = get_final_batch_statistics(batch_execution_id)
-        
+
         logging.info("📈 Final Batch Statistics:")
         for key, value in batch_stats.items():
             logging.info(f"   📌 {key}: {value}")
 
         # FIXED: Update batch execution log with final status (no failed_layer column)
         logging.info("📝 Updating batch execution log with final status")
-        
+
         # Create enhanced error message that includes layer information
         enhanced_error_message = error_message
         if failed_layer and error_message:
@@ -316,9 +319,9 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
             enhanced_error_message = f"Batch failed at layer: {failed_layer}"
         elif not enhanced_error_message and not batch_success:
             enhanced_error_message = "Batch execution failed"
-        
+
         logging.info(f"   💬 Enhanced Error Message: {enhanced_error_message}")
-        
+
         finalize_batch_execution_log(
             batch_execution_id=batch_execution_id,
             status="Success" if batch_success else "Failed",
@@ -328,7 +331,7 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
 
         # Enhanced response with comprehensive reporting
         operation_time = time.time() - operation_start_time
-        
+
         response_data = {
             "status": "finalized",
             "action": "finalize_batch",
@@ -352,17 +355,22 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
 
         status_text = 'SUCCESS' if batch_success else 'FAILED'
         logging.info(f"✅ Batch {batch_execution_id} finalized with status: {status_text}")
-        
+
         # Log final statistics summary
         total_workflows = batch_stats.get('total_workflows', 0)
         successful_workflows = batch_stats.get('successful_workflows', 0)
         failed_workflows = batch_stats.get('failed_workflows', 0)
-        
+
         logging.info(f"📊 FINAL BATCH SUMMARY:")
         logging.info(f"   📈 Total Workflows: {total_workflows}")
         logging.info(f"   ✅ Successful: {successful_workflows}")
         logging.info(f"   ❌ Failed: {failed_workflows}")
         logging.info(f"   ⚡ Processing time: {operation_time:.3f}s")
+
+        if batch_success:
+            send_notification("success", "Batch Completed Successfully")
+        else:
+            send_notification("failure", "Batch has Failed")
 
         return func.HttpResponse(
             json.dumps(response_data),
@@ -375,7 +383,8 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         logging.error(f"❌ Error finalizing batch: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Operation processing time: {operation_time:.3f}s")
-        
+        send_notification("failure", "Batch has Failed")
+
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
@@ -388,24 +397,25 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+
 def update_workflow_status_endpoint(req_body: dict) -> func.HttpResponse:
     """
     Handle individual workflow status updates with enhanced logging
     """
     operation_start_time = time.time()
-    
+
     try:
         workflow_execution_id = req_body.get('workflow_execution_id')
         status = req_body.get('status')
         success = req_body.get('success', False)
         error_message = req_body.get('error_message')
-        
+
         logging.info("📝 UPDATING INDIVIDUAL WORKFLOW STATUS")
         logging.info(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
         logging.info(f"   📊 Status: {status}")
         logging.info(f"   ✅ Success: {success}")
         logging.info(f"   💬 Error Message: {error_message}")
-        
+
         if not workflow_execution_id or not status:
             logging.error("❌ Missing required parameters")
             return func.HttpResponse(
@@ -427,7 +437,7 @@ def update_workflow_status_endpoint(req_body: dict) -> func.HttpResponse:
         )
 
         operation_time = time.time() - operation_start_time
-        
+
         response_data = {
             "status": "updated",
             "action": "update_workflow_status",
@@ -451,7 +461,7 @@ def update_workflow_status_endpoint(req_body: dict) -> func.HttpResponse:
         logging.error(f"❌ Error updating workflow status: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Operation processing time: {operation_time:.3f}s")
-        
+
         return func.HttpResponse(
             json.dumps({
                 "status": "error",
@@ -464,44 +474,45 @@ def update_workflow_status_endpoint(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+
 def update_batch_execution_with_layer_metrics(
-    batch_execution_id: str,
-    layer: str,
-    layer_index: int,
-    monitoring_summary: dict
+        batch_execution_id: str,
+        layer: str,
+        layer_index: int,
+        monitoring_summary: dict
 ) -> None:
     """
     FIXED: Update batch execution log with layer-specific metrics using existing columns only
     This function now only uses columns that exist in the database schema
     """
     db_start_time = time.time()
-    
+
     try:
         logging.info(f"📝 UPDATING BATCH EXECUTION WITH LAYER METRICS")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   🏷️  Layer: {layer}")
         logging.info(f"   🔢 Layer Index: {layer_index}")
-        
+
         # Validate batch_execution_id format
         if not batch_execution_id or not batch_execution_id.startswith('BATCH_'):
             raise ValueError(f"Invalid batch_execution_id format: {batch_execution_id}")
-        
+
         # Extract metrics from monitoring summary
         completed_count = monitoring_summary.get('completed_count', 0)
         failed_count = monitoring_summary.get('failed_count', 0)
         running_count = monitoring_summary.get('running_count', 0)
         total_count = monitoring_summary.get('total_workflows', 0)
-        
+
         logging.info(f"   📊 Layer Metrics:")
         logging.info(f"      ✅ Completed: {completed_count}")
         logging.info(f"      ❌ Failed: {failed_count}")
         logging.info(f"      🔄 Running: {running_count}")
         logging.info(f"      📈 Total: {total_count}")
-        
+
         # FIXED: Only update existing columns - remove current_layer and current_layer_index references
         # Based on error message, available columns are: batch_name, end_time, failed_workflows, start_time, error_message
         # We'll store layer progress information in the error_message field as a JSON structure
-        
+
         # Create layer progress information to store in error_message
         layer_progress = {
             "current_layer": layer,
@@ -514,24 +525,24 @@ def update_batch_execution_with_layer_metrics(
             },
             "last_updated": get_gt_tz_now().isoformat()
         }
-        
+
         # Check if there's an existing error message to preserve
         check_query = f"""
             SELECT error_message 
             FROM {BATCH_EXECUTION_LOG} 
             WHERE batch_execution_id = ?
         """
-        
+
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 cursor.execute(check_query, (batch_execution_id,))
                 existing_record = cursor.fetchone()
-                
+
                 existing_error_message = None
                 if existing_record and existing_record[0]:
                     existing_error_message = existing_record[0]
                     logging.info(f"   📋 Existing error message: {existing_error_message}")
-                
+
                 # Create new error message that includes layer progress
                 if existing_error_message and not existing_error_message.startswith('{"current_layer"'):
                     # Preserve original error message and add layer progress
@@ -539,16 +550,16 @@ def update_batch_execution_with_layer_metrics(
                 else:
                     # Just update with layer progress
                     combined_message = json.dumps(layer_progress)
-                
+
                 logging.info(f"   💬 Combined error message length: {len(combined_message)}")
-                
+
                 # FIXED: Update using only existing columns
                 update_query = f"""
                     UPDATE {BATCH_EXECUTION_LOG}
                     SET error_message = ?
                     WHERE batch_execution_id = ?
                 """
-                
+
                 update_start_time = time.time()
                 cursor.execute(update_query, (
                     combined_message,
@@ -557,16 +568,16 @@ def update_batch_execution_with_layer_metrics(
                 update_time = time.time() - update_start_time
                 rows_affected = cursor.rowcount
                 conn.commit()
-                
+
                 db_time = time.time() - db_start_time
-                
+
                 logging.info(f"✅ Updated batch execution log in {update_time:.3f}s")
                 logging.info(f"   📊 Rows affected: {rows_affected}")
                 logging.info(f"   ⚡ Total DB operation time: {db_time:.3f}s")
-                
+
                 if rows_affected == 0:
                     logging.warning(f"⚠️  No rows updated - batch_execution_id may not exist: {batch_execution_id}")
-        
+
     except Exception as e:
         db_time = time.time() - db_start_time
         logging.error(f"❌ Failed to update batch execution with layer metrics: {str(e)}")
@@ -576,35 +587,36 @@ def update_batch_execution_with_layer_metrics(
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise
 
+
 def update_individual_workflow_status(
-    workflow_execution_id: str,
-    status: str,
-    success: bool,
-    error_message: str = None
+        workflow_execution_id: str,
+        status: str,
+        success: bool,
+        error_message: str = None
 ) -> None:
     """
     FIXED: Update individual workflow status using existing database schema
     Removed databricks_error_code column reference
     """
     db_start_time = time.time()
-    
+
     try:
         logging.info(f"📝 UPDATING INDIVIDUAL WORKFLOW STATUS")
         logging.info(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
         logging.info(f"   📊 Status: {status}")
         logging.info(f"   ✅ Success: {success}")
-        
+
         # Validate workflow_execution_id
         if not workflow_execution_id:
             raise ValueError("workflow_execution_id is required")
-        
+
         # Determine end_time based on status
         end_time = get_gt_tz_now() if success or error_message else None
-        
+
         logging.info(f"   ⏰ End Time: {end_time}")
         if error_message:
             logging.info(f"   💬 Error Message: {error_message}")
-        
+
         # Check existing columns for workflow_execution_log table
         # Based on previous error, likely columns are: workflow_execution_id, batch_execution_id, workflow_name, status, start_time, end_time, error_message, last_updated_at
 
@@ -617,7 +629,7 @@ def update_individual_workflow_status(
                 last_updated_at = ?
             WHERE workflow_execution_id = ?
         """
-        
+
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 update_start_time = time.time()
@@ -631,16 +643,17 @@ def update_individual_workflow_status(
                 update_time = time.time() - update_start_time
                 rows_affected = cursor.rowcount
                 conn.commit()
-                
+
                 db_time = time.time() - db_start_time
-                
+
                 logging.info(f"✅ Updated workflow status in {update_time:.3f}s")
                 logging.info(f"   📊 Rows affected: {rows_affected}")
                 logging.info(f"   ⚡ Total DB operation time: {db_time:.3f}s")
-                
+
                 if rows_affected == 0:
-                    logging.warning(f"⚠️  No rows updated - workflow_execution_id may not exist: {workflow_execution_id}")
-        
+                    logging.warning(
+                        f"⚠️  No rows updated - workflow_execution_id may not exist: {workflow_execution_id}")
+
     except Exception as e:
         db_time = time.time() - db_start_time
         logging.error(f"❌ Failed to update individual workflow status: {str(e)}")
@@ -650,16 +663,17 @@ def update_individual_workflow_status(
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise
 
+
 def get_final_batch_statistics(batch_execution_id: str) -> dict:
     """
     Get comprehensive final statistics for the batch with enhanced logging
     """
     stats_start_time = time.time()
-    
+
     try:
         logging.info(f"📊 GETTING FINAL BATCH STATISTICS")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
-        
+
         # Validate batch_execution_id format
         if not batch_execution_id or not batch_execution_id.startswith('BATCH_'):
             logging.warning(f"⚠️  Unexpected batch_execution_id format: {batch_execution_id}")
@@ -675,33 +689,33 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
             FROM {WORKFLOW_EXECUTION_LOG}
             WHERE batch_execution_id = ?
         """
-        
+
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 query_start_time = time.time()
                 cursor.execute(query, (batch_execution_id,))
                 query_time = time.time() - query_start_time
                 row = cursor.fetchone()
-                
+
                 logging.info(f"   ⚡ Query executed in {query_time:.3f}s")
-                
+
                 if row:
                     total, successful, failed, skipped, running, start_time, end_time = row
-                    
+
                     logging.info(f"   📈 Raw Statistics:")
                     logging.info(f"      Total: {total}")
                     logging.info(f"      Successful: {successful}")
                     logging.info(f"      Failed: {failed}")
                     logging.info(f"      Skipped: {skipped}")
                     logging.info(f"      Still Running: {running}")
-                    
+
                     # Calculate duration if both times are available
                     duration_minutes = None
                     if start_time and end_time:
                         duration = end_time - start_time
                         duration_minutes = duration.total_seconds() / 60
                         logging.info(f"      Duration: {duration_minutes:.2f} minutes")
-                    
+
                     statistics = {
                         'total_workflows': total or 0,
                         'successful_workflows': successful or 0,
@@ -712,7 +726,7 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
                         'batch_end_time': end_time.isoformat() if end_time else None,
                         'duration_minutes': round(duration_minutes, 2) if duration_minutes else None
                     }
-                    
+
                     stats_time = time.time() - stats_start_time
                     logging.info(f"✅ Successfully retrieved batch statistics in {stats_time:.3f}s")
                     return statistics
@@ -730,7 +744,7 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
                         'batch_end_time': None,
                         'duration_minutes': None
                     }
-                    
+
     except Exception as e:
         stats_time = time.time() - stats_start_time
         logging.error(f"❌ Error getting final batch statistics: {str(e)}")
@@ -746,28 +760,29 @@ def get_final_batch_statistics(batch_execution_id: str) -> dict:
             'still_running_workflows': 0
         }
 
+
 def finalize_batch_execution_log(
-    batch_execution_id: str,
-    status: str,
-    error_message: str = None,
-    batch_stats: dict = None
+        batch_execution_id: str,
+        status: str,
+        error_message: str = None,
+        batch_stats: dict = None
 ) -> None:
     """
     FIXED: Finalize batch execution log using existing database schema only
     Removed failed_layer column reference
     """
     db_start_time = time.time()
-    
+
     try:
         logging.info(f"🏁 FINALIZING BATCH EXECUTION LOG")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
         logging.info(f"   📊 Final Status: {status}")
         logging.info(f"   💬 Error Message: {error_message}")
-        
+
         # Validate batch_execution_id format
         if not batch_execution_id or not batch_execution_id.startswith('BATCH_'):
             raise ValueError(f"Invalid batch_execution_id format: {batch_execution_id}")
-        
+
         # FIXED: Only use existing columns - removed failed_layer reference
         # Based on error message, available columns are: batch_name, end_time, failed_workflows, start_time, error_message
         update_query = f"""
@@ -781,14 +796,14 @@ def finalize_batch_execution_log(
                 skipped_workflows = ?
             WHERE batch_execution_id = ?
         """
-        
+
         stats = batch_stats or {}
-        
+
         # Log the statistics being applied
         logging.info(f"   📈 Applying Statistics:")
         for key, value in stats.items():
             logging.info(f"      📌 {key}: {value}")
-        
+
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 update_start_time = time.time()
@@ -804,16 +819,16 @@ def finalize_batch_execution_log(
                 update_time = time.time() - update_start_time
                 rows_affected = cursor.rowcount
                 conn.commit()
-                
+
                 db_time = time.time() - db_start_time
-                
+
                 logging.info(f"✅ Finalized batch execution log in {update_time:.3f}s")
                 logging.info(f"   📊 Rows affected: {rows_affected}")
                 logging.info(f"   ⚡ Total DB operation time: {db_time:.3f}s")
-                
+
                 if rows_affected == 0:
                     logging.warning(f"⚠️  No rows updated - batch_execution_id may not exist: {batch_execution_id}")
-        
+
     except Exception as e:
         db_time = time.time() - db_start_time
         logging.error(f"❌ Failed to finalize batch execution log: {str(e)}")
@@ -823,30 +838,130 @@ def finalize_batch_execution_log(
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         raise
 
+
+
+def send_notification( execution_status, message):
+    logging.info("📧 Entered send_notification()")
+    status_label = execution_status.upper()
+
+    if not batch_context.current_batch:
+        raise RuntimeError("current_batch is not set in BatchExecutionContext")
+
+    batch_id = batch_context.current_batch.get("batch_id")
+    batch_name = batch_context.current_batch.get("batch_name")
+    time_now = get_gt_tz_now()
+    env_upper = ENVIRONMENT.upper()
+
+    event = "success" if execution_status == "success" else "failure"
+    logging.info(f"📧 Notification event resolved as: {event}")
+
+    if not batch_id:
+        raise RuntimeError("batch_id not found in current_batch")
+
+    subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
+
+    subject = f"{subject_prefix}:({env_upper}) - {batch_name}"
+
+    body = f"""
+    <h2>{batch_name}</h2>
+
+    <p><b>Batch Name:</b> {batch_name}</p>
+    <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Environment:</b> {env_upper}</p>
+    <p><b>Execution Time:</b> {time_now} </p>
+    <p><b>Status:</b> {status_label}</p>
+    <br/>
+    <p><b>Message:</b> {message}</p>
+    <br/>
+     <p>Thanks!</p>
+    """
+
+    # -------------------- Fetch recipients --------------------
+    conn = None
+    cursor = None
+    recipients = None
+
+    try:
+        logging.info("📧 Fetching email recipients from DB")
+
+        conn = get_db_connection()
+        logging.info("📧 DB connection established for email recipients")
+
+        cursor = conn.cursor()
+        logging.info("📧 DB cursor created")
+
+
+
+        logging.info(f"📧 Executing recipient query for event={event}")
+        execute_with_retry(
+            cursor,
+            GET_EMAIL_RECIPIENTS_SQL,
+            (batch_id.upper(),event)
+        )
+
+        rows = cursor.fetchall()
+        logging.info(f"📧 Rows fetched for recipients: {len(rows)}")
+
+        recipients = ";".join(
+            r[0].strip()
+            for r in rows
+            if r and r[0] and r[0].strip()
+        )
+        logging.info(f"📧 Resolved recipients: {recipients}")
+
+        if not recipients:
+            logging.warning("⚠️ Recipient list is EMPTY")
+
+    except Exception as e:
+        logging.exception("❌ Failed while fetching email recipients")
+        raise
+
+    # -------------------- Send email --------------------
+    try:
+        logging.info("📧 Initializing SendEmail object")
+
+        mail = SendEmail(
+            tenant_email=TENANT_ID_APPLICATION,
+            client_id=CLIENT_ID_APPLICATION,
+            client_secret=CLIENT_SECRET_APPLICATION,
+            recipients=recipients,
+            subject=subject,
+            body=body
+        )
+
+        logging.info("📧 Calling sendEmail()")
+        mail.sendEmail()
+        logging.info("✅ Email sent successfully")
+
+    except Exception:
+        logging.exception("❌ sendEmail() failed")
+        raise
+
+
 # --------------------------- Databricks DB Connection ---------------------------
 def get_db_connection():
     """Enhanced database connection with performance logging"""
     connection_start_time = time.time()
-    
+
     try:
         logging.debug("🔗 ESTABLISHING DATABASE CONNECTION")
         logging.debug(f"   🌐 Server: {SYNEXYS_DATABRICKS_SERVER_HOSTNAME}")
         logging.debug(f"   🛣️  Path: {SYNEXYS_DATABRICKS_HTTP_PATH}")
-        
+
         server_hostname = SYNEXYS_DATABRICKS_SERVER_HOSTNAME
         http_path = SYNEXYS_DATABRICKS_HTTP_PATH
         token = SYNEXYS_DATABRICKS_ACCESS_TOKEN
 
         connection = sql.connect(
-            server_hostname=server_hostname, 
-            http_path=http_path, 
+            server_hostname=server_hostname,
+            http_path=http_path,
             access_token=token
         )
-        
+
         connection_time = time.time() - connection_start_time
         logging.debug(f"✅ Database connection established in {connection_time:.3f}s")
         return connection
-        
+
     except Exception as e:
         connection_time = time.time() - connection_start_time
         logging.error(f"❌ Failed to establish database connection in {connection_time:.3f}s: {str(e)}")
