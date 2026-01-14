@@ -8,7 +8,35 @@ import traceback
 import time
 import os
 from .sendemail import SendEmail
+from typing import List, Dict, Optional, Any
+import requests
 
+
+
+# Constants
+
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
+DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
+BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
+WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
+V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
+BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
+SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
+SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
+SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
+CLIENT_ID_APPLICATION = os.getenv("CLIENT_ID_APPLICATION")
+CLIENT_SECRET_APPLICATION = os.getenv("CLIENT_SECRET_APPLICATION")
+TENANT_ID_APPLICATION = os.getenv("TENANT_ID_APPLICATION")
+EMAIL_DESTINATIONS =  f"{DB_SCHEMA}.destinatarios_email"
+
+
+GET_EMAIL_RECIPIENTS_SQL = f"""
+SELECT recipients
+FROM {EMAIL_DESTINATIONS}
+WHERE upper(trim(pipeline_name)) = ?
+  AND event = ?
+"""
 
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
@@ -19,16 +47,30 @@ def get_gt_tz_now() -> datetime.datetime:
     return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 
-# Constants
-ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
-DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
-BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
-WORKFLOW_EXECUTION_LOG = f"{DB_SCHEMA}.workflow_execution_log"
-V_RESOLVED_PARAMS = f"{DB_SCHEMA}.v_resolved_params"
-BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
-SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
-SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
-SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+# --------------------------- Retry Helper ---------------------------
+
+def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
+    for attempt in range(retries):
+        try:
+            cursor.execute(sql_text, params)
+            return
+        except Exception as e:
+            if attempt < retries - 1 and (
+                "DELTA_METADATA_CHANGED" in str(e)
+                or "ConcurrentAppendException" in str(e)
+            ):
+                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
+
+
+
+class BatchExecutionContext:
+    current_batch: Optional[Dict] = None
+
+# ✅ ONE shared instance for the module
+batch_context = BatchExecutionContext()
 
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
@@ -47,6 +89,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
         logging.info(f"📋 Request body preview:")
+
 
         # Log request body with size limits to avoid huge logs
         for key, value in req_body.items():
@@ -113,6 +156,56 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info(f"📊 Total request processing time: {processing_time:.3f}s")
         logging.info("🏁 BATCH STATUS UPDATER - REQUEST COMPLETED")
         logging.info("=" * 80)
+
+def get_batch_config_by_execution_id(
+    batch_execution_id: str
+) -> Optional[Dict]:
+    try:
+        logging.info(f"🔍 FETCHING BATCH CONFIG FOR EXECUTION ID: {batch_execution_id}")
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+
+                batch_config_query = f"""
+                                SELECT 
+                                    be.batch_execution_id,
+                                    be.batch_name,
+                                    bc.batch_id
+                                FROM {BATCH_EXECUTION_LOG} be
+                                JOIN {BATCH_CONFIG_TABLE} bc
+                                  ON LOWER(TRIM(be.batch_name)) = LOWER(TRIM(bc.batch_name))
+                                WHERE be.batch_execution_id = ?
+                         """
+
+                cursor.execute(batch_config_query, (batch_execution_id,))
+                row = cursor.fetchone()
+
+                if not row:
+                    logging.warning(
+                        f"⚠️ No batch configuration found for execution ID {batch_execution_id}"
+                    )
+                    return None
+
+                batch_config = {
+                    'batch_execution_id': row[0],
+                    'batch_name': row[1],
+                    'batch_id': row[2]
+                }
+
+                logging.info(
+                    f"🎯 Retrieved batch config: {batch_config['batch_execution_id']} "
+                    f"({batch_config['batch_name']})"
+                )
+
+                return batch_config
+
+    except Exception as e:
+        logging.error(
+            f"❌ Error fetching batch config for execution ID {batch_execution_id}: {str(e)}"
+        )
+        raise BatchSchedulerError(
+            f"Failed to fetch batch config for execution ID {batch_execution_id}: {str(e)}"
+        )
 
 
 def update_layer_results(req_body: dict) -> func.HttpResponse:
@@ -278,6 +371,8 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         failed_layer = req_body.get('failed_layer')  # We'll include this in error_message instead
         completion_time = req_body.get('completion_time')
         failure_time = req_body.get('failure_time')
+
+        batch_context.current_batch = get_batch_config_by_execution_id(batch_execution_id)
 
         logging.info("🏁 FINALIZING BATCH EXECUTION")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
@@ -848,6 +943,7 @@ def send_notification( execution_status, message):
         raise RuntimeError("current_batch is not set in BatchExecutionContext")
 
     batch_id = batch_context.current_batch.get("batch_id")
+    batch_execution_id = batch_context.current_batch.get("batch_execution_id")
     batch_name = batch_context.current_batch.get("batch_name")
     time_now = get_gt_tz_now()
     env_upper = ENVIRONMENT.upper()
@@ -866,7 +962,7 @@ def send_notification( execution_status, message):
     <h2>{batch_name}</h2>
 
     <p><b>Batch Name:</b> {batch_name}</p>
-    <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Batch Execution ID:</b> {batch_execution_id}</p>
     <p><b>Environment:</b> {env_upper}</p>
     <p><b>Execution Time:</b> {time_now} </p>
     <p><b>Status:</b> {status_label}</p>
