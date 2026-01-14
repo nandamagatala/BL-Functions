@@ -24,7 +24,15 @@ BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+EMAIL_DESTINATIONS =  f"{DB_SCHEMA}.destinatarios_email"
 
+
+GET_EMAIL_RECIPIENTS_SQL = f"""
+SELECT recipients
+FROM {EMAIL_DESTINATIONS}
+WHERE upper(trim(pipeline_name)) = ?
+  AND event = ?
+"""
 
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
@@ -51,6 +59,7 @@ def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
                 time.sleep(wait)
             else:
                 raise
+
 
 
 class BatchExecutionContext:
