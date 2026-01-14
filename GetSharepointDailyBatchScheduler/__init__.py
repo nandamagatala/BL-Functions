@@ -412,7 +412,7 @@ def send_notification( execution_status, message):
 
     batch_id = batch_context.current_batch.get("batch_id")
     batch_name = batch_context.current_batch.get("batch_name")
-    time_now = get_gt_tz_now()
+    # time_now = get_gt_tz_now()
     env_upper = ENV.upper()
 
     event = "success" if execution_status == "success" else "failure"
