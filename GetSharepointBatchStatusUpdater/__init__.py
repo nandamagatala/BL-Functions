@@ -167,11 +167,14 @@ def get_batch_config_by_execution_id(
             with conn.cursor() as cursor:
 
                 batch_config_query = f"""
-                             SELECT distinct
-                                 be.batch_execution_id,
-                                 be.batch_name
-                             FROM {BATCH_EXECUTION_LOG} be
-                             WHERE be.batch_execution_id = ?
+                                SELECT 
+                                    be.batch_execution_id,
+                                    be.batch_name,
+                                    bc.batch_id
+                                FROM {BATCH_EXECUTION_LOG} be
+                                JOIN {BATCH_CONFIG_TABLE} bc
+                                  ON LOWER(TRIM(be.batch_name)) = LOWER(TRIM(bc.batch_name))
+                                WHERE be.batch_execution_id = ?
                          """
 
                 cursor.execute(batch_config_query, (batch_execution_id,))
@@ -185,7 +188,8 @@ def get_batch_config_by_execution_id(
 
                 batch_config = {
                     'batch_execution_id': row[0],
-                    'batch_name': row[1]
+                    'batch_name': row[1],
+                    'batch_id': row[2]
                 }
 
                 logging.info(
@@ -938,7 +942,8 @@ def send_notification( execution_status, message):
     if not batch_context.current_batch:
         raise RuntimeError("current_batch is not set in BatchExecutionContext")
 
-    batch_id = batch_context.current_batch.get("batch_execution_id")
+    batch_id = batch_context.current_batch.get("batch_id")
+    batch_execution_id = batch_context.current_batch.get("batch_execution_id")
     batch_name = batch_context.current_batch.get("batch_name")
     time_now = get_gt_tz_now()
     env_upper = ENVIRONMENT.upper()
@@ -957,7 +962,7 @@ def send_notification( execution_status, message):
     <h2>{batch_name}</h2>
 
     <p><b>Batch Name:</b> {batch_name}</p>
-    <p><b>Batch Execution ID:</b> {batch_id}</p>
+    <p><b>Batch Execution ID:</b> {batch_execution_id}</p>
     <p><b>Environment:</b> {env_upper}</p>
     <p><b>Execution Time:</b> {time_now} </p>
     <p><b>Status:</b> {status_label}</p>
