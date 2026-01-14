@@ -37,13 +37,13 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 FREQUENCY = "Daily"
 BATCH_NAME_PATTERN = "%DATABRICKS%"
 
-# --------------------------- Time Utilities ---------------------------
-def get_gt_tz_now() -> datetime.datetime:
-    """
-    Returns current datetime in Guatemala timezone (tz removed for DB safety)
-    """
-    GT_TZ = ZoneInfo("America/Guatemala")
-    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+# # --------------------------- Time Utilities ---------------------------
+# def get_gt_tz_now() -> datetime.datetime:
+#     """
+#     Returns current datetime in Guatemala timezone (tz removed for DB safety)
+#     """
+#     GT_TZ = ZoneInfo("America/Guatemala")
+#     return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
@@ -432,7 +432,6 @@ def send_notification( execution_status, message):
     <p><b>Batch ID:</b> {batch_id}</p>
     <p><b>Environment:</b> {env_upper}</p>
     <p><b>Status:</b> {status_label}</p>
-    <p><b>Execution Time:</b> {time_now} </p>
     <br/>
     <p><b>Message:</b> {message}</p>
     """
@@ -441,6 +440,7 @@ def send_notification( execution_status, message):
     conn = None
     cursor = None
     recipients = None
+        # <p><b>Execution Time:</b> {time_now} </p>
 
     try:
         logging.info("📧 Fetching email recipients from DB")
