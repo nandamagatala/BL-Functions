@@ -138,7 +138,7 @@ def get_batch_config_by_execution_id(
                                  be.batch_execution_id,
                                  be.batch_name
                              FROM {BATCH_EXECUTION_LOG} be
-                             WHERE be.batch_execution_id = %s
+                             WHERE be.batch_execution_id = ?
                          """
 
                 cursor.execute(batch_config_query, (batch_execution_id,))
