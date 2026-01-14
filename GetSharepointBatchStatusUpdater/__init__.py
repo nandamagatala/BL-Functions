@@ -30,6 +30,12 @@ SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_H
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 
+class BatchExecutionContext:
+    current_batch: Optional[Dict] = None
+
+# ✅ ONE shared instance for the module
+batch_context = BatchExecutionContext()
+
 
 def main(req: func.HttpRequest) -> func.HttpResponse:
     """
@@ -47,6 +53,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info(f"📅 Request timestamp: {get_gt_tz_now().isoformat()}")
         logging.info(f"🎯 Action requested: {action}")
         logging.info(f"📋 Request body preview:")
+
 
         # Log request body with size limits to avoid huge logs
         for key, value in req_body.items():
@@ -113,6 +120,52 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         logging.info(f"📊 Total request processing time: {processing_time:.3f}s")
         logging.info("🏁 BATCH STATUS UPDATER - REQUEST COMPLETED")
         logging.info("=" * 80)
+
+def get_batch_config_by_execution_id(
+    batch_execution_id: str
+) -> Optional[Dict]:
+    try:
+        logging.info(f"🔍 FETCHING BATCH CONFIG FOR EXECUTION ID: {batch_execution_id}")
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+
+                batch_config_query = f"""
+                             SELECT distinct
+                                 be.batch_execution_id,
+                                 be.batch_name
+                             FROM {BATCH_EXECUTION_LOG} be
+                             WHERE be.batch_execution_id = %s
+                         """
+
+                cursor.execute(batch_config_query, (batch_execution_id,))
+                row = cursor.fetchone()
+
+                if not row:
+                    logging.warning(
+                        f"⚠️ No batch configuration found for execution ID {batch_execution_id}"
+                    )
+                    return None
+
+                batch_config = {
+                    'batch_execution_id': row[0],
+                    'batch_name': row[1]
+                }
+
+                logging.info(
+                    f"🎯 Retrieved batch config: {batch_config['batch_execution_id']} "
+                    f"({batch_config['batch_name']})"
+                )
+
+                return batch_config
+
+    except Exception as e:
+        logging.error(
+            f"❌ Error fetching batch config for execution ID {batch_execution_id}: {str(e)}"
+        )
+        raise BatchSchedulerError(
+            f"Failed to fetch batch config for execution ID {batch_execution_id}: {str(e)}"
+        )
 
 
 def update_layer_results(req_body: dict) -> func.HttpResponse:
@@ -278,6 +331,8 @@ def finalize_batch(req_body: dict) -> func.HttpResponse:
         failed_layer = req_body.get('failed_layer')  # We'll include this in error_message instead
         completion_time = req_body.get('completion_time')
         failure_time = req_body.get('failure_time')
+
+        batch_context.current_batch = get_batch_config_by_execution_id(batch_execution_id)
 
         logging.info("🏁 FINALIZING BATCH EXECUTION")
         logging.info(f"   🆔 Batch Execution ID: {batch_execution_id}")
@@ -847,7 +902,7 @@ def send_notification( execution_status, message):
     if not batch_context.current_batch:
         raise RuntimeError("current_batch is not set in BatchExecutionContext")
 
-    batch_id = batch_context.current_batch.get("batch_id")
+    batch_id = batch_context.current_batch.get("batch_execution_id")
     batch_name = batch_context.current_batch.get("batch_name")
     time_now = get_gt_tz_now()
     env_upper = ENVIRONMENT.upper()
@@ -866,7 +921,7 @@ def send_notification( execution_status, message):
     <h2>{batch_name}</h2>
 
     <p><b>Batch Name:</b> {batch_name}</p>
-    <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Batch Execution ID:</b> {batch_id}</p>
     <p><b>Environment:</b> {env_upper}</p>
     <p><b>Execution Time:</b> {time_now} </p>
     <p><b>Status:</b> {status_label}</p>
