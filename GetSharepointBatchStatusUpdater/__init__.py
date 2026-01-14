@@ -12,14 +12,6 @@ from typing import List, Dict, Optional, Any
 import requests
 
 
-# --------------------------- Time Utilities ---------------------------
-def get_gt_tz_now() -> datetime.datetime:
-    """
-    Returns current datetime in Guatemala timezone (tz removed for DB safety)
-    """
-    GT_TZ = ZoneInfo("America/Guatemala")
-    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
-
 
 # Constants
 
@@ -32,6 +24,34 @@ BATCH_CONFIG_TABLE = f"{DB_SCHEMA}.batch_config"
 SYNEXYS_DATABRICKS_SERVER_HOSTNAME = os.environ.get("SYNEXYS_DATABRICKS_SERVER_HOSTNAME")
 SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKEN")
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
+
+
+# --------------------------- Time Utilities ---------------------------
+def get_gt_tz_now() -> datetime.datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
+
+
+# --------------------------- Retry Helper ---------------------------
+
+def execute_with_retry(cursor, sql_text, params=(), retries=3, wait=2):
+    for attempt in range(retries):
+        try:
+            cursor.execute(sql_text, params)
+            return
+        except Exception as e:
+            if attempt < retries - 1 and (
+                "DELTA_METADATA_CHANGED" in str(e)
+                or "ConcurrentAppendException" in str(e)
+            ):
+                logging.warning(f"Retrying SQL ({attempt+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
+
 
 class BatchExecutionContext:
     current_batch: Optional[Dict] = None
