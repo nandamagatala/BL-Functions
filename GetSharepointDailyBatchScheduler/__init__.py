@@ -57,12 +57,20 @@ class BatchExecutionContext:
 batch_context = BatchExecutionContext()
 
 
+
 GET_EMAIL_RECIPIENTS_SQL = f"""
 SELECT recipients
 FROM {EMAIL_DESTINATIONS}
 WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
+
+def get_gt_tz_now(self) -> datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.now(GT_TZ).replace(tzinfo=None)
 
 # --------------------------- Retry Helper ---------------------------
 
@@ -412,7 +420,7 @@ def send_notification( execution_status, message):
 
     batch_id = batch_context.current_batch.get("batch_id")
     batch_name = batch_context.current_batch.get("batch_name")
-    # time_now = get_gt_tz_now()
+    time_now = get_gt_tz_now()
     env_upper = ENVIRONMENT.upper()
 
     event = "success" if execution_status == "success" else "failure"
@@ -431,6 +439,7 @@ def send_notification( execution_status, message):
     <p><b>Batch Name:</b> {batch_name}</p>
     <p><b>Batch ID:</b> {batch_id}</p>
     <p><b>Environment:</b> {env_upper}</p>
+    <p><b>Execution Time:</b> {time_now} </p>
     <p><b>Status:</b> {status_label}</p>
     <br/>
     <p><b>Message:</b> {message}</p>
@@ -440,7 +449,6 @@ def send_notification( execution_status, message):
     conn = None
     cursor = None
     recipients = None
-        # <p><b>Execution Time:</b> {time_now} </p>
 
     try:
         logging.info("📧 Fetching email recipients from DB")
