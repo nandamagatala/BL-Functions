@@ -443,6 +443,8 @@ def send_notification( execution_status, message):
     <p><b>Status:</b> {status_label}</p>
     <br/>
     <p><b>Message:</b> {message}</p>
+    <br/>
+     <p>Thanks!</p>
     """
 
     # -------------------- Fetch recipients --------------------
