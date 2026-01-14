@@ -20,6 +20,7 @@ def get_gt_tz_now() -> datetime.datetime:
 
 
 # Constants
+
 ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").lower()
 DB_SCHEMA = f"beliv_{ENVIRONMENT}.synexis"
 BATCH_EXECUTION_LOG = f"{DB_SCHEMA}.batch_execution_log"
