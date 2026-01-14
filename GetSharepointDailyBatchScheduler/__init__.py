@@ -423,7 +423,7 @@ def send_notification( execution_status, message):
 
     subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
 
-    subject = f"{subject_prefix}:{env_upper} - {batch_name}"
+    subject = f"{subject_prefix}:({env_upper}) - {batch_name}"
 
     body = f"""
     <h2>{batch_name}</h2>
