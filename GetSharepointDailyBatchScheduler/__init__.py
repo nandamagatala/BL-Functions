@@ -65,7 +65,7 @@ WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
 
-def get_gt_tz_now(self) -> datetime:
+def get_gt_tz_now() -> datetime:
     """
     Returns current datetime in Guatemala timezone (tz removed for DB safety)
     """
