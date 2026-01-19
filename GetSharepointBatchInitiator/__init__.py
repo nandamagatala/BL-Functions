@@ -1520,7 +1520,11 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
         # ---------------------------
         # 3. Resolve job_order
         # ---------------------------
-        layer_config = json.loads(config["job_order"])
+        layer_config = (
+            json.loads(job_order)
+            if isinstance(job_order, str)
+            else job_order
+        )
 
         if failed_workflow:
             logging.warning(
