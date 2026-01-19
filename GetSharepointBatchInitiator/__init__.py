@@ -63,7 +63,7 @@ FAILED_WORKFLOW_QUERY = f"""
             SELECT batch_execution_id
             FROM {BATCH_EXECUTION_LOG}
             WHERE upper(status) = 'FAILED'
-            AND batch_id = ? 
+            AND batch_name = ? 
             ORDER BY start_time DESC
             LIMIT 1
         ) b
@@ -1513,7 +1513,7 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
                 # -----------------------------------
                 # 2. Detect failed workflow (if any)
                 # -----------------------------------
-                cursor.execute(FAILED_WORKFLOW_QUERY, (config['batch_id'],))
+                cursor.execute(FAILED_WORKFLOW_QUERY, (config['batch_name'],))
                 failed_row = cursor.fetchone()
                 failed_workflow = failed_row[0] if failed_row else None
 
