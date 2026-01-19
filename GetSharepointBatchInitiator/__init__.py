@@ -28,7 +28,6 @@ SYNEXYS_DATABRICKS_ACCESS_TOKEN = os.environ.get("SYNEXYS_DATABRICKS_ACCESS_TOKE
 SYNEXYS_DATABRICKS_HTTP_PATH = os.environ.get("SYNEXYS_DATABRICKS_HTTP_PATH")
 
 
-
 # --------------------------- Time Utilities ---------------------------
 def get_gt_tz_now() -> datetime.datetime:
     """
@@ -36,7 +35,6 @@ def get_gt_tz_now() -> datetime.datetime:
     """
     GT_TZ = ZoneInfo("America/Guatemala")
     return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
-
 
 
 # ✅ ADDED: Custom exception classes
@@ -57,6 +55,24 @@ class WorkflowStatus(Enum):
     TERMINATED = 'Terminated'
     SKIPPED = 'Skipped'
 
+FAILED_WORKFLOW_QUERY = f"""
+        SELECT
+            w.workflow_name
+        FROM {WORKFLOW_EXECUTION_LOG} w
+        JOIN (
+            SELECT batch_execution_id
+            FROM {BATCH_EXECUTION_LOG}
+            WHERE upper(status) = 'FAILED'
+            AND batch_name = ? 
+            ORDER BY start_time DESC
+            LIMIT 1
+        ) b
+        ON w.batch_execution_id = b.batch_execution_id
+        WHERE upper(w.status) = 'FAILED'
+        ORDER BY w.start_time DESC
+        LIMIT 1
+        """
+
 
 def safe_json_dumps(obj: Any, indent: int = 2) -> str:
     """
@@ -71,7 +87,6 @@ def safe_json_dumps(obj: Any, indent: int = 2) -> str:
             return json.dumps({"error": "serialization_failed", "data": str(obj)}, indent=indent)
         except Exception:
             return '{"error": "complete_serialization_failure"}'
- 
 
 
 def store_databricks_run_id_in_batch_log_with_retry(
@@ -927,6 +942,7 @@ def trigger_single_workflow_with_database_tracking(
             "error_type": "unexpected_error"
         }
 
+
 def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
     """Get parameters from database view"""
     params_start_time = time.time()
@@ -959,7 +975,6 @@ def get_params_from_view(workflow_name: str, env: str, task_name: str = None):
                 return None
 
             return {row[0]: row[1] for row in rows}
-
 
         # if task_name:
         #     query += " AND task_name = ?"
@@ -1061,7 +1076,6 @@ def validate_workflow_parameters(workflow_name: str, params_map: dict) -> dict:
         return {}
 
 
-
 def get_source_path_for_table(table_name: str) -> dict:
     """
     Fetches target_folder_path_adls for the given table name from Databricks SQL,
@@ -1102,7 +1116,6 @@ def get_source_path_for_table(table_name: str) -> dict:
     logging.info(f"[SOURCE_PATH] Final resolved source_path: {dated_path}")
 
     return {"source_path": dated_path}
-
 
 
 def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, batch_id: str, batch_execution_id: str):
@@ -1191,7 +1204,6 @@ def trigger_databricks_job(workflow: dict, environment: str, task_params: dict, 
         logging.info(f"[DEBUG] Final payload to Databricks API:\n{json.dumps(payload, indent=2)}")
 
         # CHANGE END
-
 
         # if params:
         #     first_task_params = list(params.values())[0]
@@ -1452,16 +1464,45 @@ def trigger_workflows(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+def build_retry_payload(
+    failed_workflow_name: str,
+    layer_config: List[Dict]
+) -> List[Dict]:
+
+    layer_order = [layer["layer"] for layer in layer_config]
+
+    workflow_to_layer = {
+        job["workflow_name"]: layer["layer"]
+        for layer in layer_config
+        for job in layer.get("jobs", [])
+    }
+
+    failed_layer = workflow_to_layer.get(failed_workflow_name)
+    if not failed_layer:
+        raise ValueError(f"Workflow not found: {failed_workflow_name}")
+
+    layer_index = layer_order.index(failed_layer)
+    retry_layers = layer_order[layer_index: layer_index + 2]
+
+    return [
+        layer for layer in layer_config
+        if layer["layer"] in retry_layers
+    ]
+
 
 def get_batch_config(batch_id: str) -> Optional[Dict]:
-    """Get batch configuration from database"""
+    """Get batch configuration and auto-derive retry job_order if failure exists"""
+
     config_start_time = time.time()
 
     try:
-        logging.info(f"📋 RETRIEVING BATCH CONFIGURATION")
+        logging.info("📋 RETRIEVING BATCH CONFIGURATION")
         logging.info(f"   🆔 Batch ID: {batch_id}")
 
-        query = f"""
+        # ---------------------------
+        # 1. Fetch batch config
+        # ---------------------------
+        batch_query = f"""
             SELECT 
                 batch_id,
                 batch_name,
@@ -1484,32 +1525,61 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
 
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                query_start_time = time.time()
-                cursor.execute(query, (batch_id,))
-                query_time = time.time() - query_start_time
+                cursor.execute(batch_query, (batch_id,))
                 row = cursor.fetchone()
 
-                logging.info(f"⚡ Database query completed in {query_time:.3f}s")
-
                 if not row:
-                    config_time = time.time() - config_start_time
-                    logging.warning(f"⚠️  No configuration found for batch_id: {batch_id}")
+                    logging.warning(f"⚠️ No configuration found for batch_id: {batch_id}")
                     return None
 
-                # Use safe conversion
                 config = safe_dict_from_row(row, field_names)
 
-                config_time = time.time() - config_start_time
-                logging.info(f"✅ Batch configuration retrieved in {config_time:.3f}s")
-                logging.info(f"   🏷️  Config for: {config.get('batch_name')}")
+                # -----------------------------------
+                # 2. Detect failed workflow (if any)
+                # -----------------------------------
+                cursor.execute(FAILED_WORKFLOW_QUERY, (config['batch_name'],))
+                failed_row = cursor.fetchone()
+                failed_workflow = failed_row[0] if failed_row else None
 
-                return config
+        # ---------------------------
+        # 3. Resolve job_order
+        # ---------------------------
+        job_order = config.get("job_order")
+
+        layer_config = (
+            json.loads(job_order)
+            if isinstance(job_order, str)
+            else job_order
+        )
+
+        if failed_workflow:
+            logging.warning(
+                f"🔁 Batch retry detected. Failed workflow: {failed_workflow}"
+            )
+
+            retry_job_order = build_retry_payload(
+                failed_workflow_name=failed_workflow,
+                layer_config=layer_config
+            )
+
+            config["job_order"] = retry_job_order
+            config["is_retry"] = True
+            config["failed_workflow"] = failed_workflow
+
+        else:
+            logging.info("▶️ Normal batch execution (no failed workflow found)")
+            config["job_order"] = layer_config
+            config["is_retry"] = False
+
+        logging.info(
+            f"✅ Batch configuration ready (retry={config['is_retry']})"
+        )
+
+        return config
 
     except Exception as e:
-        config_time = time.time() - config_start_time
         logging.error(f"❌ Error retrieving batch configuration: {str(e)}")
-        logging.error(f"   📊 Failed after {config_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        logging.error(traceback.format_exc())
         return None
 
 

@@ -8,6 +8,7 @@ import requests
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 import databricks.sql as sql
+from zoneinfo import ZoneInfo
 from .sendemail import SendEmail
 
 
@@ -36,6 +37,13 @@ LOGIC_APP_SIG = os.environ.get("LOGIC_APP_SIG")
 FREQUENCY = "Monthly"
 BATCH_NAME_PATTERN = "%DATABRICKS%"
 
+# # --------------------------- Time Utilities ---------------------------
+# def get_gt_tz_now() -> datetime.datetime:
+#     """
+#     Returns current datetime in Guatemala timezone (tz removed for DB safety)
+#     """
+#     GT_TZ = ZoneInfo("America/Guatemala")
+#     return datetime.datetime.now(GT_TZ).replace(tzinfo=None)
 
 class DailyBatchSchedulerError(Exception):
     """Custom exception for daily batch scheduler errors"""
@@ -49,12 +57,20 @@ class BatchExecutionContext:
 batch_context = BatchExecutionContext()
 
 
+
 GET_EMAIL_RECIPIENTS_SQL = f"""
 SELECT recipients
 FROM {EMAIL_DESTINATIONS}
 WHERE upper(trim(pipeline_name)) = ?
   AND event = ?
 """
+
+def get_gt_tz_now() -> datetime:
+    """
+    Returns current datetime in Guatemala timezone (tz removed for DB safety)
+    """
+    GT_TZ = ZoneInfo("America/Guatemala")
+    return datetime.now(GT_TZ).replace(tzinfo=None)
 
 # --------------------------- Retry Helper ---------------------------
 
@@ -111,7 +127,7 @@ def main(
             send_notification("success", "Batch Triggered Successfully")
         else:
             logging.info(f"📭 No {freq.lower()} batches were due for execution")
-            send_notification("failure", "Batch has not Triggered")
+            send_notification("failure", "Batch has not Triggered due to Un-finished batches. Plese check.")
 
         logging.info(f"   ⚡ Processing time: {processing_time:.3f}s")
         logging.info("=" * 80)
@@ -121,7 +137,7 @@ def main(
         logging.error(f"❌ {freq} BATCH SCHEDULER ERROR: {str(e)}")
         logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
         logging.error(f"📊 Processing time: {processing_time:.3f}s")
-        send_notification("failure", "Batch Trigger has Failed")
+        send_notification("failure", "Batch has Failed")
         raise e
 
 
@@ -404,6 +420,8 @@ def send_notification( execution_status, message):
 
     batch_id = batch_context.current_batch.get("batch_id")
     batch_name = batch_context.current_batch.get("batch_name")
+    time_now = get_gt_tz_now()
+    env_upper = ENVIRONMENT.upper()
 
     event = "success" if execution_status == "success" else "failure"
     logging.info(f"📧 Notification event resolved as: {event}")
@@ -413,17 +431,20 @@ def send_notification( execution_status, message):
 
     subject_prefix = "SUCCESS" if execution_status == "success" else "FAILED"
 
-    subject = f"{subject_prefix}: {batch_name}"
+    subject = f"{subject_prefix}:({env_upper}) - {batch_name}"
 
     body = f"""
     <h2>{batch_name}</h2>
 
     <p><b>Batch Name:</b> {batch_name}</p>
     <p><b>Batch ID:</b> {batch_id}</p>
+    <p><b>Environment:</b> {env_upper}</p>
+    <p><b>Execution Time:</b> {time_now} </p>
     <p><b>Status:</b> {status_label}</p>
-    <p><b>Execution Time:</b> Execution Time </p>
     <br/>
     <p><b>Message:</b> {message}</p>
+    <br/>
+     <p>Thanks!</p>
     """
 
     # -------------------- Fetch recipients --------------------
