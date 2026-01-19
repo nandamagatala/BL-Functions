@@ -1520,6 +1520,8 @@ def get_batch_config(batch_id: str) -> Optional[Dict]:
         # ---------------------------
         # 3. Resolve job_order
         # ---------------------------
+        job_order = config.get("job_order")
+
         layer_config = (
             json.loads(job_order)
             if isinstance(job_order, str)
