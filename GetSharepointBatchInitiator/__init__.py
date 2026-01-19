@@ -1464,6 +1464,30 @@ def trigger_workflows(req_body: dict) -> func.HttpResponse:
             headers={"Content-Type": "application/json"}
         )
 
+def build_retry_payload(
+    failed_workflow_name: str,
+    layer_config: List[Dict]
+) -> List[Dict]:
+
+    layer_order = [layer["layer"] for layer in layer_config]
+
+    workflow_to_layer = {
+        job["workflow_name"]: layer["layer"]
+        for layer in layer_config
+        for job in layer.get("jobs", [])
+    }
+
+    failed_layer = workflow_to_layer.get(failed_workflow_name)
+    if not failed_layer:
+        raise ValueError(f"Workflow not found: {failed_workflow_name}")
+
+    layer_index = layer_order.index(failed_layer)
+    retry_layers = layer_order[layer_index: layer_index + 2]
+
+    return [
+        layer for layer in layer_config
+        if layer["layer"] in retry_layers
+    ]
 
 
 def get_batch_config(batch_id: str) -> Optional[Dict]:
