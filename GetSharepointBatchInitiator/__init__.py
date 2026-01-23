@@ -62,8 +62,7 @@ FAILED_WORKFLOW_QUERY = f"""
         JOIN (
             SELECT batch_execution_id
             FROM {BATCH_EXECUTION_LOG}
-            WHERE upper(status) = 'FAILED'
-            AND batch_name = ? 
+            WHERE batch_name = ? 
             ORDER BY start_time DESC
             LIMIT 1
         ) b
