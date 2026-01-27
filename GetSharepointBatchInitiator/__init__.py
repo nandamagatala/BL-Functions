@@ -1481,7 +1481,7 @@ def build_retry_payload(
         raise ValueError(f"Workflow not found: {failed_workflow_name}")
 
     layer_index = layer_order.index(failed_layer)
-    retry_layers = layer_order[layer_index: layer_index + 2]
+    retry_layers = layer_order[layer_index:]
 
     return [
         layer for layer in layer_config
