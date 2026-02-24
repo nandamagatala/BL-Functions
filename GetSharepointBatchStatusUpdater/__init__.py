@@ -687,76 +687,103 @@ def update_individual_workflow_status(
         workflow_execution_id: str,
         status: str,
         success: bool,
-        error_message: str = None
+        error_message: str = None,
+        max_attempts: int = 5,
+        base_sleep: int = 2
 ) -> None:
     """
-    FIXED: Update individual workflow status using existing database schema
-    Removed databricks_error_code column reference
+    Update individual workflow status with retry logic for concurrent append conflicts
     """
     db_start_time = time.time()
+    attempt = 1
 
-    try:
-        logging.info(f"📝 UPDATING INDIVIDUAL WORKFLOW STATUS")
-        logging.info(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
-        logging.info(f"   📊 Status: {status}")
-        logging.info(f"   ✅ Success: {success}")
+    while True:
+        try:
+            logging.info(f"📝 UPDATING INDIVIDUAL WORKFLOW STATUS (Attempt {attempt})")
+            logging.info(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
+            logging.info(f"   📊 Status: {status}")
+            logging.info(f"   ✅ Success: {success}")
 
-        # Validate workflow_execution_id
-        if not workflow_execution_id:
-            raise ValueError("workflow_execution_id is required")
+            if not workflow_execution_id:
+                raise ValueError("workflow_execution_id is required")
 
-        # Determine end_time based on status
-        end_time = get_gt_tz_now() if success or error_message else None
+            # Determine end_time
+            end_time = get_gt_tz_now() if success or error_message else None
+            logging.info(f"   ⏰ End Time: {end_time}")
 
-        logging.info(f"   ⏰ End Time: {end_time}")
-        if error_message:
-            logging.info(f"   💬 Error Message: {error_message}")
+            if error_message:
+                logging.info(f"   💬 Error Message: {error_message}")
 
-        # Check existing columns for workflow_execution_log table
-        # Based on previous error, likely columns are: workflow_execution_id, batch_execution_id, workflow_name, status, start_time, end_time, error_message, last_updated_at
+            update_query = f"""
+                UPDATE {WORKFLOW_EXECUTION_LOG}
+                SET
+                    status = ?,
+                    end_time = ?,
+                    error_message = ?,
+                    last_updated_at = ?
+                WHERE workflow_execution_id = ?
+            """
 
-        update_query = f"""
-            UPDATE {WORKFLOW_EXECUTION_LOG}
-            SET 
-                status = ?,
-                end_time = ?,
-                error_message = ?,
-                last_updated_at = ?
-            WHERE workflow_execution_id = ?
-        """
+            with get_db_connection() as conn:
+                with conn.cursor() as cursor:
+                    update_start_time = time.time()
+                    cursor.execute(
+                        update_query,
+                        (
+                            status,
+                            end_time,
+                            error_message,
+                            get_gt_tz_now(),
+                            workflow_execution_id
+                        )
+                    )
+                    rows_affected = cursor.rowcount
+                    conn.commit()
 
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                update_start_time = time.time()
-                cursor.execute(update_query, (
-                    status,
-                    end_time,
-                    error_message,
-                    get_gt_tz_now(),
-                    workflow_execution_id
-                ))
-                update_time = time.time() - update_start_time
-                rows_affected = cursor.rowcount
-                conn.commit()
+            update_time = time.time() - update_start_time
+            total_db_time = time.time() - db_start_time
 
+            logging.info(f"✅ Updated workflow status in {update_time:.3f}s")
+            logging.info(f"   📊 Rows affected: {rows_affected}")
+            logging.info(f"   ⚡ Total DB operation time: {total_db_time:.3f}s")
+
+            if rows_affected == 0:
+                logging.warning(
+                    f"⚠️ No rows updated - workflow_execution_id may not exist: {workflow_execution_id}"
+                )
+
+            return  # success → exit retry loop
+
+        except Exception as e:
+            msg = str(e).lower()
+
+            is_concurrent = (
+                "concurrentappend" in msg
+                or "concurrent" in msg
+                or "files were added to the root of the table" in msg
+            )
+
+            if not is_concurrent or attempt >= max_attempts:
                 db_time = time.time() - db_start_time
+                logging.error("❌ Failed to update individual workflow status")
+                logging.error(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
+                logging.error(f"   📊 Status: {status}")
+                logging.error(f"   🔁 Attempts: {attempt}")
+                logging.error(f"   📊 DB operation time: {db_time:.3f}s")
+                logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
+                raise
 
-                logging.info(f"✅ Updated workflow status in {update_time:.3f}s")
-                logging.info(f"   📊 Rows affected: {rows_affected}")
-                logging.info(f"   ⚡ Total DB operation time: {db_time:.3f}s")
+            sleep_for = base_sleep * (2 ** (attempt - 1))
+            sleep_for += 0.1 * attempt  # jitter
 
-                if rows_affected == 0:
-                    logging.warning(
-                        f"⚠️  No rows updated - workflow_execution_id may not exist: {workflow_execution_id}")
+            logging.warning(
+                f"⚠️ Concurrent update detected. Retrying in {sleep_for:.2f}s "
+                f"(attempt {attempt}/{max_attempts})"
+            )
 
-    except Exception as e:
-        db_time = time.time() - db_start_time
-        logging.error(f"❌ Failed to update individual workflow status: {str(e)}")
-        logging.error(f"   🆔 Workflow Execution ID: {workflow_execution_id}")
-        logging.error(f"   📊 Status: {status}")
-        logging.error(f"   📊 DB operation time: {db_time:.3f}s")
-        logging.error(f"🔍 Full traceback: {traceback.format_exc()}")
-        raise
+            time.sleep(sleep_for)
+            attempt += 1
+
 
 
 def get_final_batch_statistics(batch_execution_id: str) -> dict:
