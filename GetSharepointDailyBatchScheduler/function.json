@@ -5,7 +5,7 @@
       "name": "timer",
       "type": "timerTrigger",
       "direction": "in", 
-      "schedule": "0 30 20 * * 1-5",
+      "schedule": "0 0 12 * * 1-5",
       "useMonitor": false,
       "runOnStartup": false
     }
